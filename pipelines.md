@@ -55,3 +55,10 @@
 - 清晰度：逐镜 Laplacian 对原片校准；编辑者自报的降采样 RGB 数字不可信，全分辨率逐像素才算数。
 - 验收：数帧、解码、音频 FFT lag、对照图亲眼看；子任务报告不是证据。
 - 找源：先走完所有路（本地池、三平台、全网、GitHub 项目）再下「找不到」结论；兜底逐镜披露。
+
+## 6. Concat 工具链（2026-12-13 装入常驻）
+
+- 来源：jub0t/Concat v0.2.14（27100 stars，AGPL-3.0），官方 Release x86_64 AppImage，SHA256 与官方 SHA256SUMS 一致。解包运行（无 FUSE），`concat --mcp headless` stdio JSON-RPC，50 个 MCP 工具。
+- 实测：MCP 全流程剪贝特曼方版 9s/216 帧（建项目 1080×1080@24 → 导入 scenepack → 6 镜 clip_add/clip_trim/clips_move → clip_transform scale 1.78 填满 → title_add 水印（above=true，否则被视频轨盖住）→ 音轨导入 → export_start/wait H.264 CRF20）。成片 1080×1080/216 帧/9.000s，H.264+AAC。
+- 错误日志：E8 导出报 `no GPU or software renderer is available - install Mesa's Vulkan drivers (lavapipe)` → 装 mesa-vulkan-drivers 后导出通（临时可用 SwiftShader ICD 顶替）。环境替换清 /usr 后此驱动会丢，导出失败先查 lvp_icd.json。
+- 分工：通用剪辑（多轨、标题、字幕、特效、快速出片、动嘴剪）走 Concat MCP；逐帧 1:1 复刻（帧对齐、字幕逐字量测、兜底帧数披露、找源链路）仍走手工 ffmpeg 路。Concat 是剪辑器（手），本仓库是复刻方法论+实录（脑），互补不替代。
