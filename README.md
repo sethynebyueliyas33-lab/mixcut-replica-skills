@@ -68,3 +68,4 @@
 | E5 | 宽镜头 NCC 高分误定位 | 草地/广告牌主导 RGB | 三信号组合 + 硬过滤 |
 | E6 | AI 放大劣于传统链 | 无 GPU，FSRCNN/EDSR 速度与 PSNR 均不达标 | lanczos + CLAHE + 双尺度 CAS，数据记录后弃用 |
 | E7 | 油管下载全撞 bot 验证 | 出口 IP + 客户端参数失效 | PO token 服务 + JS runtime，格式恢复到 2160 |
+| E8 | Concat 导出报无 GPU/软件渲染器 | 云端无 GPU，缺 Vulkan 软件渲染驱动 | 装 mesa-vulkan-drivers（lavapipe）；环境替换清 /usr 后先查 lvp_icd.json |
