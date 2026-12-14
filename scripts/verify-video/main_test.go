@@ -1,0 +1,55 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func fake(t *testing.T, probeOut, ffmpegScript string) {
+	t.Helper()
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "ffprobe"), []byte("#!/bin/sh\ncat <<'JSON'\n"+probeOut+"\nJSON\n"), 0o755)
+	os.WriteFile(filepath.Join(dir, "ffmpeg"), []byte("#!/bin/sh\n"+ffmpegScript+"\n"), 0o755)
+	t.Setenv("FFPROBE", filepath.Join(dir, "ffprobe"))
+	t.Setenv("FFMPEG", filepath.Join(dir, "ffmpeg"))
+}
+
+const goodProbe = `{"streams":[{"width":1080,"height":1920,"codec_name":"h264","nb_read_frames":"300"}],"format":{"duration":"10.5","size":"123456"}}`
+
+func TestOK(t *testing.T) {
+	fake(t, goodProbe, "exit 0")
+	var out, errb bytes.Buffer
+	if code := run([]string{"a.mp4"}, &out, &errb); code != 0 || !strings.Contains(out.String(), `"ok":true`) || !strings.Contains(out.String(), `"frames":300`) {
+		t.Fatalf("code=%d out=%s", code, out.String())
+	}
+}
+func TestDecodeFail(t *testing.T) {
+	fake(t, goodProbe, "echo broken >&2; exit 1")
+	var out, errb bytes.Buffer
+	if code := run([]string{"a.mp4"}, &out, &errb); code != 1 || !strings.Contains(out.String(), `"decode_exit":1`) {
+		t.Fatalf("code=%d out=%s", code, out.String())
+	}
+}
+func TestBadJSON(t *testing.T) {
+	fake(t, "not json", "exit 0")
+	var out, errb bytes.Buffer
+	if code := run([]string{"a.mp4"}, &out, &errb); code != 1 || !strings.Contains(out.String(), `"error"`) {
+		t.Fatalf("code=%d out=%s", code, out.String())
+	}
+}
+func TestUsage(t *testing.T) {
+	var out, errb bytes.Buffer
+	if code := run(nil, &out, &errb); code != 2 {
+		t.Fatalf("code=%d", code)
+	}
+}
+func TestCompare(t *testing.T) {
+	fake(t, goodProbe, "exit 0")
+	var out, errb bytes.Buffer
+	if code := run([]string{"a.mp4", "orig.mp4"}, &out, &errb); code != 0 || !strings.Contains(out.String(), `"frames_diff":0`) {
+		t.Fatalf("code=%d out=%s", code, out.String())
+	}
+}
