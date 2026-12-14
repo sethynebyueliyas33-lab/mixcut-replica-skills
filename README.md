@@ -55,7 +55,9 @@
 - `SKILL.md` — 复刻一遍过手册（主指令，190 行）
 - `cases/` — 逐项目实录：规格、结构、占比、残差、发布链接
 - `pipelines.md` — 打通链路全记录：下载、取源、发布、格式与修复规矩
-- `scripts/verify_video.py` — 验收工具（数帧/解码）
+- `FORM.md` — 自主混剪默认形式、选曲质感标准、别扭感自查、加料清单、交付铁律
+- `cmd/verify/` — 验收工具（Go 单二进制：数帧/解码/逐段音量/faststart/码率警告，含单元测试）
+- `scripts/verify_video.py` — 旧验收脚本（数帧/解码），保留对照，已被 Go 版替代
 
 ## 6. 错误日志（摘要，全文见 cases/ 与 pipelines.md）
 
@@ -69,3 +71,15 @@
 | E6 | AI 放大劣于传统链 | 无 GPU，FSRCNN/EDSR 速度与 PSNR 均不达标 | lanczos + CLAHE + 双尺度 CAS，数据记录后弃用 |
 | E7 | 油管下载全撞 bot 验证 | 出口 IP + 客户端参数失效 | PO token 服务 + JS runtime，格式恢复到 2160 |
 | E8 | Concat 导出报无 GPU/软件渲染器 | 云端无 GPU，缺 Vulkan 软件渲染驱动 | 装 mesa-vulkan-drivers（lavapipe）；环境替换清 /usr 后先查 lvp_icd.json |
+
+| E9 | 亚马尔 v1 选曲被打回 | 按频次选 GUERREIRO：crest 6.7dB 压扁、低频 69%、无旋律，频次最高=被用烂 | 选曲看质感、刷到想点赞，像日常刷四平台凭感觉定夺（FORM.md §2） |
+| E10 | 小丑版未拍板先发 X | 自主混剪无交付关卡 | 先拍板后发，删帖重走拍板流程（FORM.md §6） |
+| E11 | 成片「后半段没有声音」 | 文件 62.5MB/12.8Mbps，手机预览流式加载跟不上丢声，音频轨实测全程在 | 逐段验声 + 控体积码率 <10Mbps，verify 工具机器检查（FORM.md §5） |
+| E12 | 甜茶两版规格全过仍「别扭」 | 记忆点稀释、均匀镜长、drop 绵、无论点骨架，规格验收抓不到感受 | 别扭感自查：先刷四平台，剪完自问想不想点赞（FORM.md §3/§4） |
+
+## 7. 语言构成
+
+按组件选语言，不单一 Python：验收工具 Go 单二进制（`cmd/verify`，无解释器依赖、
+类型化解析、逐段音量并发检查，本地 vet/test/build 实测通过）；旧 Python 脚本保留
+对照（只数帧+解码，缺逐段音量与码率检查，正是 E11 漏检的原因）。文档与实录
+Markdown；管线胶水 Shell/ffmpeg。Python 留给数据处理与快速脚本场景。

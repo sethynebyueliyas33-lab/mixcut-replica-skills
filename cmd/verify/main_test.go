@@ -1,0 +1,57 @@
+package main
+
+import (
+	"bytes"
+	"encoding/binary"
+	"math"
+	"testing"
+)
+
+func TestParseVolume(t *testing.T) {
+	stderr := "[Parsed_volumedetect_0 @ 0x1] mean_volume: -12.4 dB\n" +
+		"[Parsed_volumedetect_0 @ 0x1] max_volume: -1.2 dB\n"
+	mean, max, ok := parseVolume(stderr)
+	if !ok || mean != -12.4 || max != -1.2 {
+		t.Fatalf("got %v %v %v", mean, max, ok)
+	}
+	mean, max, ok = parseVolume("mean_volume: -inf dB\nmax_volume: -inf dB\n")
+	if !ok || !math.IsInf(mean, -1) || !math.IsInf(max, -1) {
+		t.Fatalf("silent parse: %v %v %v", mean, max, ok)
+	}
+	if _, _, ok = parseVolume("no volume here"); ok {
+		t.Fatal("expected not ok")
+	}
+}
+
+func box(typ string, payload int) []byte {
+	b := make([]byte, 8+payload)
+	binary.BigEndian.PutUint32(b[:4], uint32(8+payload))
+	copy(b[4:8], typ)
+	return b
+}
+
+func TestMoovBeforeMdat(t *testing.T) {
+	fast := append(append(box("ftyp", 8), box("moov", 16)...), box("mdat", 100)...)
+	if !moovBeforeMdat(bytes.NewReader(fast), int64(len(fast))) {
+		t.Fatal("faststart file not detected")
+	}
+	slow := append(append(box("ftyp", 8), box("mdat", 100)...), box("moov", 16)...)
+	if moovBeforeMdat(bytes.NewReader(slow), int64(len(slow))) {
+		t.Fatal("non-faststart file misdetected")
+	}
+}
+
+func TestJudge(t *testing.T) {
+	rep := &Report{Frames: 100, DecodeOK: true, HasAudio: true, Faststart: true,
+		BitrateMbps: 12.8,
+		Segments:    []Segment{{StartSec: 0, MeanDB: -12, MaxDB: -1}}}
+	judge(rep)
+	if !rep.Pass || len(rep.Warnings) != 1 {
+		t.Fatalf("E11 bitrate should warn, not fail: %+v", rep)
+	}
+	rep.Segments = append(rep.Segments, Segment{StartSec: 21, Silent: true, MaxDB: -60})
+	judge(rep)
+	if rep.Pass {
+		t.Fatal("silent segment must fail")
+	}
+}
