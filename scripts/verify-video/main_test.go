@@ -53,3 +53,12 @@ func TestCompare(t *testing.T) {
 		t.Fatalf("code=%d out=%s", code, out.String())
 	}
 }
+
+func TestZeroFramesNotOK(t *testing.T) {
+	zeroProbe := `{"streams":[{"width":1080,"height":1920,"codec_name":"h264","nb_read_frames":"0"}],"format":{"duration":"10.5","size":"123456"}}`
+	fake(t, zeroProbe, "exit 0")
+	var out, errb bytes.Buffer
+	if code := run([]string{"a.mp4"}, &out, &errb); code != 1 || !strings.Contains(out.String(), `"ok":false`) || !strings.Contains(out.String(), `"frames":0`) {
+		t.Fatalf("code=%d out=%s", code, out.String())
+	}
+}
