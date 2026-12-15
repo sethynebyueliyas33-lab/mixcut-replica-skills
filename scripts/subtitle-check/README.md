@@ -9,13 +9,15 @@
 ffmpeg -ss 3 -i out.mp4 -frames:v 1 frame1.png
 ffmpeg -ss 8 -i out.mp4 -frames:v 1 frame2.png
 
-go build -o subtitle-check .
+cd scripts/subtitle-check && go build -o subtitle-check .
 ./subtitle-check frame1.png frame2.png
 ```
 
-逐帧输出一行 JSON：`box_top_ratio`（框顶位置）、`box_height_ratio`（框高占比）、`dark_ratio`（框内暗像素占比）、`text_ratio`（框内字像素占比）、`lines`（字行数，双语应为 2）、`ok`、`error`。
+逐帧输出一行 JSON：`file`、`width`、`height`、`box_top_ratio`（框顶位置）、`box_height_ratio`（框高占比）、`dark_ratio`（框内暗像素占比）、`text_ratio`（框内字像素占比）、`lines`（字行数，双语应为 2）、`ok`、`error`（通过时省略）。
 
-退出码：0 全部通过 / 1 有帧不通过或打不开 / 2 用法错误。
+退出码：0 全部通过 / 1 有帧不通过或打不开 / 2 用法错误。输入只认 PNG/JPG 抽帧图，不直接吃视频，先用上面的 ffmpeg 抽帧。
+
+注意：`ok=true` 只保证至少 1 行字，双语英上中下要自己核 `lines` 是不是 2；单行也会过门禁。抽帧挑有台词的段多抽几帧，避开片头片尾无字幕段，免得误拦。
 
 ## 判定标准
 
