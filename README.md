@@ -57,6 +57,7 @@
 - `pipelines.md` — 打通链路全记录：下载、取源、发布、格式与修复规矩
 - `FORM.md` — 自主混剪默认形式、选曲质感标准、别扭感自查、加料清单、交付铁律
 - `cmd/verify/` — 验收工具（Go 单二进制：数帧/解码/逐段音量/faststart/码率警告，含单元测试）
+- `scripts/verify-video/` — 轻量验收工具（Go 单二进制：数帧/解码，退出码 0/1/2，含单元测试与 README 对照表）
 - `scripts/verify_video.py` — 旧验收脚本（数帧/解码），保留对照，已被 Go 版替代
 
 ## 6. 错误日志（摘要，全文见 cases/ 与 pipelines.md）
@@ -80,6 +81,7 @@
 ## 7. 语言构成
 
 按组件选语言，不单一 Python：验收工具 Go 单二进制（`cmd/verify`，无解释器依赖、
-类型化解析、逐段音量并发检查，本地 vet/test/build 实测通过）；旧 Python 脚本保留
+类型化解析、逐段音量并发检查，本地 vet/test/build 实测通过）；轻量数帧/解码
+检查另有 `scripts/verify-video`（Go，vet 干净、单测 6/6、真视频实测）；旧 Python 脚本保留
 对照（只数帧+解码，缺逐段音量与码率检查，正是 E11 漏检的原因）。文档与实录
 Markdown；管线胶水 Shell/ffmpeg。Python 留给数据处理与快速脚本场景。
