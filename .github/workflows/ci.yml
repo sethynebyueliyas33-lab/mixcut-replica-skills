@@ -11,9 +11,9 @@ jobs:
       - run: go vet ./...
       - run: go test ./...
       - run: go build -o verify ./cmd/verify
-      - name: subtitle-check and frame-check modules
+      - name: subtitle-check, frame-check and audio-check modules
         run: |
-          for d in scripts/subtitle-check scripts/frame-check; do
+          for d in scripts/subtitle-check scripts/frame-check scripts/audio-check; do
             echo "== $d"
             (cd "$d" && go vet ./... && go test ./... && go build -o /tmp/"$(basename "$d")" .)
           done
