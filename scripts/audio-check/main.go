@@ -41,6 +41,20 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "usage: audio-check [flags] file.wav")
 		return 2
 	}
+	// NaN 阈值会让所有比较为假、门禁静默放行；占比阈值须在 [0,1]。
+	for _, f := range []struct {
+		name string
+		v    float64
+	}{{"min-peak", *minPeak}, {"min-rms", *minRMS}, {"max-silence", *maxSilence}, {"max-clip", *maxClip}} {
+		if math.IsNaN(f.v) || math.IsInf(f.v, 0) {
+			fmt.Fprintf(stderr, "flag -%s must be finite, got %v\n", f.name, f.v)
+			return 2
+		}
+	}
+	if *maxSilence < 0 || *maxSilence > 1 || *maxClip < 0 || *maxClip > 1 {
+		fmt.Fprintln(stderr, "flags -max-silence and -max-clip must be in [0,1]")
+		return 2
+	}
 	data, err := os.ReadFile(fs.Arg(0))
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -66,7 +80,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	rep.OK = len(rep.Reasons) == 0
 	enc := json.NewEncoder(stdout)
-	_ = enc.Encode(rep)
+	if err := enc.Encode(rep); err != nil {
+		fmt.Fprintln(stderr, err)
+		return 2
+	}
 	if rep.OK {
 		return 0
 	}
@@ -116,7 +133,13 @@ func analyze(name string, b []byte) (report, error) {
 		}
 	case format == 3 && bits == 32:
 		for i := 0; i+3 < len(pcm); i += 4 {
-			samples = append(samples, float64(math.Float32frombits(binary.LittleEndian.Uint32(pcm[i:]))))
+			v := float64(math.Float32frombits(binary.LittleEndian.Uint32(pcm[i:])))
+			// NaN/Inf 采样会污染 peak/RMS：比较全为假、JSON 编码失败，
+			// 曾导致混入 NaN 的响亮音频退出码 0 且无输出。直接判解析错误。
+			if math.IsNaN(v) || math.IsInf(v, 0) {
+				return rep, fmt.Errorf("non-finite float32 sample at index %d", i/4)
+			}
+			samples = append(samples, v)
 		}
 	default:
 		return rep, fmt.Errorf("unsupported WAV format %d bits %d (want PCM16 or float32)", format, bits)

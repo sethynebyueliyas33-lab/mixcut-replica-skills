@@ -107,3 +107,72 @@ func TestAnalyzeFields(t *testing.T) {
 		t.Fatalf("peak=%v", rep.PeakDBFS)
 	}
 }
+
+func wavFloat32(samples []float32, rate, channels int) []byte {
+	var buf bytes.Buffer
+	data := make([]byte, 4*len(samples))
+	for i, s := range samples {
+		binary.LittleEndian.PutUint32(data[4*i:], math.Float32bits(s))
+	}
+	buf.WriteString("RIFF")
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(36+len(data)))
+	buf.WriteString("WAVEfmt ")
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(16))
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(3))
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(channels))
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(rate))
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(rate*channels*4))
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(channels*4))
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(32))
+	buf.WriteString("data")
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(len(data)))
+	buf.Write(data)
+	return buf.Bytes()
+}
+
+func sineF32(n int, amp float64) []float32 {
+	s := make([]float32, n)
+	for i := range s {
+		s[i] = float32(amp * math.Sin(2*math.Pi*440*float64(i)/44100))
+	}
+	return s
+}
+
+func TestFloat32SinePasses(t *testing.T) {
+	rc, out := runFile(t, wavFloat32(sineF32(44100, 0.5), 44100, 1))
+	if rc != 0 {
+		t.Fatalf("rc=%d out=%s", rc, out)
+	}
+}
+
+// 回归：响亮音频混入单个 NaN/Inf 采样曾退出码 0 且无 JSON 输出（门禁绕过）。
+func TestNonFiniteSampleRejected(t *testing.T) {
+	for _, bad := range []float32{float32(math.NaN()), float32(math.Inf(1)), float32(math.Inf(-1))} {
+		s := sineF32(44100, 0.5)
+		s[100] = bad
+		if _, err := analyze("x.wav", wavFloat32(s, 44100, 1)); err == nil {
+			t.Fatalf("sample %v should be rejected", bad)
+		}
+		if rc, _ := runFile(t, wavFloat32(s, 44100, 1)); rc != 2 {
+			t.Fatalf("sample %v rc=%d want 2", bad, rc)
+		}
+	}
+}
+
+func TestNonFiniteFlagRejected(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "a.wav")
+	if err := os.WriteFile(p, wavPCM16(sine(44100, 0.5), 44100, 1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"-min-peak", "NaN", p},
+		{"-min-rms", "+Inf", p},
+		{"-max-silence", "1.5", p},
+		{"-max-clip", "-0.1", p},
+	} {
+		var out, errb bytes.Buffer
+		if rc := run(args, &out, &errb); rc != 2 {
+			t.Fatalf("args %v rc=%d want 2", args, rc)
+		}
+	}
+}
