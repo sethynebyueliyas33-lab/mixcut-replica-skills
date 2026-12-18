@@ -2,6 +2,9 @@ package main
 
 import (
 	"bytes"
+	"encoding/binary"
+	"errors"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/png"
@@ -113,5 +116,71 @@ func TestRunExitCodes(t *testing.T) {
 	out.Reset()
 	if rc := run([]string{p}, &out, &errb); rc != 0 {
 		t.Fatalf("normal png rc=%d want 0, out=%s", rc, out.String())
+	}
+}
+
+// hugePNGHeader 造只有头部、宣称 w x h 的 PNG（解压炸弹形状）：
+// 文件几十字节，真解码会按宣称尺寸分配整帧。
+func hugePNGHeader(t *testing.T, w, h uint32) string {
+	t.Helper()
+	var buf bytes.Buffer
+	buf.Write([]byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'})
+	chunk := func(typ string, data []byte) {
+		var lenb [4]byte
+		binary.BigEndian.PutUint32(lenb[:], uint32(len(data)))
+		buf.Write(lenb[:])
+		buf.WriteString(typ)
+		buf.Write(data)
+		crc := crc32.ChecksumIEEE(append([]byte(typ), data...))
+		var crcb [4]byte
+		binary.BigEndian.PutUint32(crcb[:], crc)
+		buf.Write(crcb[:])
+	}
+	ihdr := make([]byte, 13)
+	binary.BigEndian.PutUint32(ihdr[0:4], w)
+	binary.BigEndian.PutUint32(ihdr[4:8], h)
+	ihdr[8], ihdr[9] = 8, 2 // 8-bit RGB
+	chunk("IHDR", ihdr)
+	chunk("IEND", nil)
+	p := filepath.Join(t.TempDir(), "huge.png")
+	if err := os.WriteFile(p, buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestOversizedImageRejectedBeforeDecode(t *testing.T) {
+	if err := checkDimensions(3840, 4800); err != nil {
+		t.Fatalf("真实抽帧尺寸应放行: %v", err)
+	}
+	if err := checkDimensions(60000, 60000); err == nil {
+		t.Fatal("超限尺寸应拦截")
+	}
+	if err := checkDimensions(0, 100); err == nil {
+		t.Fatal("零宽应拦截")
+	}
+	res := checkFile(hugePNGHeader(t, 60000, 60000))
+	if res.OK || res.Width != 60000 || res.Error == "" {
+		t.Fatalf("伪造大图应报 too large 不解码: %+v", res)
+	}
+}
+
+type failWriter struct{}
+
+func (failWriter) Write([]byte) (int, error) { return 0, errors.New("disk full") }
+
+func TestEncodeFailureIsUsageError(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "frame.png")
+	f, err := os.Create(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := png.Encode(f, base(200, 200)); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	var errb bytes.Buffer
+	if rc := run([]string{p}, failWriter{}, &errb); rc != 2 {
+		t.Fatalf("写结果失败 rc=%d want 2", rc)
 	}
 }

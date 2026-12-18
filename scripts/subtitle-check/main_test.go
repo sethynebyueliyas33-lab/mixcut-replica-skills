@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"encoding/binary"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/png"
@@ -106,5 +108,46 @@ func TestRunExitCodes(t *testing.T) {
 	}
 	if code := run([]string{filepath.Join(dir, "missing.png")}, &out, &errBuf); code != 1 {
 		t.Fatalf("文件不存在应 1, got %d", code)
+	}
+}
+
+func TestOversizedImageRejectedBeforeDecode(t *testing.T) {
+	if err := checkDimensions(3840, 4800); err != nil {
+		t.Fatalf("真实抽帧尺寸应放行: %v", err)
+	}
+	if err := checkDimensions(60000, 60000); err == nil {
+		t.Fatal("超限尺寸应拦截")
+	}
+	// 只有头部、宣称 60000x60000 的 PNG：几十字节文件，真解码会分配整帧
+	var buf bytes.Buffer
+	buf.Write([]byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'})
+	chunk := func(typ string, data []byte) {
+		var lenb [4]byte
+		binary.BigEndian.PutUint32(lenb[:], uint32(len(data)))
+		buf.Write(lenb[:])
+		buf.WriteString(typ)
+		buf.Write(data)
+		crc := crc32.ChecksumIEEE(append([]byte(typ), data...))
+		var crcb [4]byte
+		binary.BigEndian.PutUint32(crcb[:], crc)
+		buf.Write(crcb[:])
+	}
+	ihdr := make([]byte, 13)
+	binary.BigEndian.PutUint32(ihdr[0:4], 60000)
+	binary.BigEndian.PutUint32(ihdr[4:8], 60000)
+	ihdr[8], ihdr[9] = 8, 2
+	chunk("IHDR", ihdr)
+	chunk("IEND", nil)
+	p := filepath.Join(t.TempDir(), "huge.png")
+	if err := os.WriteFile(p, buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rep := checkFile(p)
+	if rep.OK || rep.Width != 60000 || rep.Error == "" {
+		t.Fatalf("伪造大图应报 too large 不解码: %+v", rep)
+	}
+	var out, errBuf bytes.Buffer
+	if code := run([]string{"-h"}, &out, &errBuf); code != 2 {
+		t.Fatalf("flag 参数应 2, got %d", code)
 	}
 }

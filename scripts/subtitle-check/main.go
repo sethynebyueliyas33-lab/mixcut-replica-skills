@@ -40,6 +40,9 @@ const (
 	minTextRatio  = 0.001
 	maxTextRatio  = 0.45
 	textRowMin    = 0.005 // 行亮像素占比达到此值算有字行
+	// 解码前像素上限：真实抽帧最大 3840x4800≈18MP，50MP 留足余量；
+	// 超限的图（伪造 IHDR 的解压炸弹）不解码，防几 KB 文件撑爆内存。
+	maxPixels = 50_000_000
 )
 
 func luma(img image.Image, x, y int) float64 {
@@ -143,12 +146,34 @@ func analyze(img image.Image) Report {
 	return rep
 }
 
+// checkDimensions 在真正解码前拦超大图：Decode 会按头部尺寸先分配
+// 整帧像素，伪造大尺寸的几 KB PNG 就能把内存打爆。
+func checkDimensions(w, h int) error {
+	if w <= 0 || h <= 0 {
+		return fmt.Errorf("empty image %dx%d", w, h)
+	}
+	if int64(w)*int64(h) > maxPixels {
+		return fmt.Errorf("image too large: %dx%d exceeds %d pixels", w, h, maxPixels)
+	}
+	return nil
+}
+
 func checkFile(path string) Report {
 	f, err := os.Open(path)
 	if err != nil {
 		return Report{File: path, Error: err.Error()}
 	}
 	defer f.Close()
+	cfg, _, err := image.DecodeConfig(f)
+	if err != nil {
+		return Report{File: path, Error: "decode: " + err.Error()}
+	}
+	if err := checkDimensions(cfg.Width, cfg.Height); err != nil {
+		return Report{File: path, Width: cfg.Width, Height: cfg.Height, Error: err.Error()}
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return Report{File: path, Error: err.Error()}
+	}
 	img, _, err := image.Decode(f)
 	if err != nil {
 		return Report{File: path, Error: "decode: " + err.Error()}
@@ -163,11 +188,20 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "用法: subtitle-check <frame.png|jpg> [更多帧...]")
 		return 2
 	}
+	for _, a := range args {
+		if len(a) > 0 && a[0] == '-' {
+			fmt.Fprintln(stderr, "用法: subtitle-check <frame.png|jpg> [更多帧...]")
+			return 2
+		}
+	}
 	enc := json.NewEncoder(stdout)
 	allOK := true
 	for _, path := range args {
 		rep := checkFile(path)
-		enc.Encode(rep)
+		if err := enc.Encode(rep); err != nil {
+			fmt.Fprintln(stderr, "write result:", err)
+			return 2
+		}
 		if !rep.OK {
 			allOK = false
 		}

@@ -22,6 +22,9 @@ const (
 	maxBorderPair = 0.05 // 对边（上下/左右）合计上限
 	maxBlackRatio = 0.98 // 全帧暗像素占比上限（纯黑帧拦截）
 	minMeanLuma   = 4.0  // 全帧平均 luma 下限
+	// 解码前像素上限：真实抽帧最大 3840x4800≈18MP，50MP 留足余量；
+	// 超限的图（伪造 IHDR 的解压炸弹）不解码，防几 KB 文件撑爆内存。
+	maxPixels = 50_000_000
 )
 
 type Result struct {
@@ -100,12 +103,34 @@ func analyze(img image.Image) Result {
 	return res
 }
 
+// checkDimensions 在真正解码前拦超大图：Decode 会按头部尺寸先分配
+// 整帧像素，伪造大尺寸的几 KB PNG 就能把内存打爆。
+func checkDimensions(w, h int) error {
+	if w <= 0 || h <= 0 {
+		return fmt.Errorf("empty image %dx%d", w, h)
+	}
+	if int64(w)*int64(h) > maxPixels {
+		return fmt.Errorf("image too large: %dx%d exceeds %d pixels", w, h, maxPixels)
+	}
+	return nil
+}
+
 func checkFile(path string) Result {
 	f, err := os.Open(path)
 	if err != nil {
 		return Result{File: path, Error: err.Error()}
 	}
 	defer f.Close()
+	cfg, _, err := image.DecodeConfig(f)
+	if err != nil {
+		return Result{File: path, Error: err.Error()}
+	}
+	if err := checkDimensions(cfg.Width, cfg.Height); err != nil {
+		return Result{File: path, Width: cfg.Width, Height: cfg.Height, Error: err.Error()}
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return Result{File: path, Error: err.Error()}
+	}
 	img, _, err := image.Decode(f)
 	if err != nil {
 		return Result{File: path, Error: err.Error()}
@@ -130,7 +155,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 	allOK := true
 	for _, path := range args {
 		res := checkFile(path)
-		_ = enc.Encode(res)
+		if err := enc.Encode(res); err != nil {
+			fmt.Fprintln(stderr, "write result:", err)
+			return 2
+		}
 		if !res.OK {
 			allOK = false
 		}
