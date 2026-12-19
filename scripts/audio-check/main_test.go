@@ -176,3 +176,37 @@ func TestNonFiniteFlagRejected(t *testing.T) {
 		}
 	}
 }
+
+// 流式版须与旧整读版同语义：data 在 fmt 前、未知奇数 chunk 带填充、
+// data 尾随单字节忽略、截断 chunk 报错。
+func TestChunkOrderPaddingAndTruncation(t *testing.T) {
+	pcm := wavPCM16(sine(44100, 0.5), 44100, 1)
+	fmtChunk := pcm[12:36]
+	dataChunk := pcm[36:]
+	var buf bytes.Buffer
+	buf.WriteString("RIFF")
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(4+len(fmtChunk)+len(dataChunk)+12))
+	buf.WriteString("WAVE")
+	buf.WriteString("JUNK")
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(3))
+	buf.Write([]byte{1, 2, 3, 0}) // 奇数 chunk + 填充字节
+	buf.Write(dataChunk)          // data 先于 fmt
+	buf.Write(fmtChunk)
+	rep, err := analyze("x.wav", buf.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.DurationS != 1 || rep.PeakDBFS < -6.2 || rep.PeakDBFS > -5.9 {
+		t.Fatalf("rep=%+v", rep)
+	}
+	if rc, _ := runFile(t, buf.Bytes()); rc != 0 {
+		t.Fatalf("rc=%d", rc)
+	}
+	trunc := append([]byte{}, pcm[:len(pcm)-100]...)
+	if _, err := analyze("x.wav", trunc); err == nil {
+		t.Fatal("truncated data chunk should error")
+	}
+	if rc, _ := runFile(t, trunc); rc != 2 {
+		t.Fatalf("trunc rc=%d want 2", rc)
+	}
+}

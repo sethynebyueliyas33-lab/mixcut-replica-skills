@@ -55,12 +55,19 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "flags -max-silence and -max-clip must be in [0,1]")
 		return 2
 	}
-	data, err := os.ReadFile(fs.Arg(0))
+	f, err := os.Open(fs.Arg(0))
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
-	rep, err := analyze(fs.Arg(0), data)
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 2
+	}
+	// 流式分析：不整读文件、不展开 float64 采样数组，长音轨内存恒定。
+	rep, err := analyzeAt(fs.Arg(0), f, st.Size())
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 2
@@ -91,78 +98,132 @@ func run(args []string, stdout, stderr io.Writer) int {
 }
 
 func analyze(name string, b []byte) (report, error) {
+	return analyzeAt(name, bytesReaderAt(b), int64(len(b)))
+}
+
+type bytesReaderAt []byte
+
+func (b bytesReaderAt) ReadAt(p []byte, off int64) (int, error) {
+	if off < 0 || off >= int64(len(b)) {
+		return 0, io.EOF
+	}
+	n := copy(p, b[off:])
+	if n < len(p) {
+		return n, io.EOF
+	}
+	return n, nil
+}
+
+// analyzeAt 两遍走文件：先扫 chunk 头定位 fmt 与 data（后出现者胜，
+// 与旧整读版一致，data 在 fmt 前也认），再流式读 data 逐块统计。
+// 内存恒定，不随音轨长度涨；旧版 os.ReadFile 整读再展开 []float64，
+// 一小时立体声 WAV 要吃掉约 2.7GB。
+func analyzeAt(name string, r io.ReaderAt, size int64) (report, error) {
 	var rep report
 	rep.File = name
-	if len(b) < 44 || string(b[0:4]) != "RIFF" || string(b[8:12]) != "WAVE" {
+	head := make([]byte, 12)
+	if size < 44 {
+		return rep, fmt.Errorf("not a RIFF/WAVE file")
+	}
+	if _, err := r.ReadAt(head, 0); err != nil {
+		return rep, err
+	}
+	if string(head[0:4]) != "RIFF" || string(head[8:12]) != "WAVE" {
 		return rep, fmt.Errorf("not a RIFF/WAVE file")
 	}
 	var format, channels, rate, bits int
-	var pcm []byte
-	for off := 12; off+8 <= len(b); {
-		id := string(b[off : off+4])
-		size := int(binary.LittleEndian.Uint32(b[off+4 : off+8]))
+	var dataOff, dataSize int64
+	dataFound := false
+	chunkHead := make([]byte, 8)
+	for off := int64(12); off+8 <= size; {
+		if _, err := r.ReadAt(chunkHead, off); err != nil {
+			return rep, err
+		}
+		id := string(chunkHead[0:4])
+		csize := int64(binary.LittleEndian.Uint32(chunkHead[4:8]))
 		body := off + 8
-		if size < 0 || body+size > len(b) {
+		if body+csize > size {
 			return rep, fmt.Errorf("truncated chunk %q", id)
 		}
 		switch id {
 		case "fmt ":
-			if size < 16 {
+			if csize < 16 {
 				return rep, fmt.Errorf("fmt chunk too small")
 			}
-			format = int(binary.LittleEndian.Uint16(b[body:]))
-			channels = int(binary.LittleEndian.Uint16(b[body+2:]))
-			rate = int(binary.LittleEndian.Uint32(b[body+4:]))
-			bits = int(binary.LittleEndian.Uint16(b[body+14:]))
+			fmtBuf := make([]byte, 16)
+			if _, err := r.ReadAt(fmtBuf, body); err != nil {
+				return rep, err
+			}
+			format = int(binary.LittleEndian.Uint16(fmtBuf))
+			channels = int(binary.LittleEndian.Uint16(fmtBuf[2:]))
+			rate = int(binary.LittleEndian.Uint32(fmtBuf[4:]))
+			bits = int(binary.LittleEndian.Uint16(fmtBuf[14:]))
 		case "data":
-			pcm = b[body : body+size]
+			dataOff, dataSize, dataFound = body, csize, true
 		}
-		off = body + size
-		if size%2 == 1 {
+		off = body + csize
+		if csize%2 == 1 {
 			off++
 		}
 	}
-	if channels <= 0 || rate <= 0 || pcm == nil {
+	if channels <= 0 || rate <= 0 || !dataFound {
 		return rep, fmt.Errorf("missing fmt or data chunk")
 	}
-	var samples []float64
+	var sampleBytes int
 	switch {
 	case format == 1 && bits == 16:
-		for i := 0; i+1 < len(pcm); i += 2 {
-			samples = append(samples, float64(int16(binary.LittleEndian.Uint16(pcm[i:])))/32768)
-		}
+		sampleBytes = 2
 	case format == 3 && bits == 32:
-		for i := 0; i+3 < len(pcm); i += 4 {
-			v := float64(math.Float32frombits(binary.LittleEndian.Uint32(pcm[i:])))
-			// NaN/Inf 采样会污染 peak/RMS：比较全为假、JSON 编码失败，
-			// 曾导致混入 NaN 的响亮音频退出码 0 且无输出。直接判解析错误。
-			if math.IsNaN(v) || math.IsInf(v, 0) {
-				return rep, fmt.Errorf("non-finite float32 sample at index %d", i/4)
-			}
-			samples = append(samples, v)
-		}
+		sampleBytes = 4
 	default:
 		return rep, fmt.Errorf("unsupported WAV format %d bits %d (want PCM16 or float32)", format, bits)
 	}
-	if len(samples) == 0 {
+	var peak, sumSq float64
+	var silent, clipped, count int64
+	sr := io.NewSectionReader(r, dataOff, dataSize)
+	buf := make([]byte, 64<<10)
+	var carry []byte
+	for {
+		n, rerr := sr.Read(buf)
+		chunk := append(carry, buf[:n]...)
+		whole := len(chunk) / sampleBytes * sampleBytes
+		for i := 0; i < whole; i += sampleBytes {
+			var v float64
+			if sampleBytes == 2 {
+				v = float64(int16(binary.LittleEndian.Uint16(chunk[i:]))) / 32768
+			} else {
+				v = float64(math.Float32frombits(binary.LittleEndian.Uint32(chunk[i:])))
+				// NaN/Inf 采样会污染 peak/RMS：比较全为假、JSON 编码失败，
+				// 曾导致混入 NaN 的响亮音频退出码 0 且无输出。直接判解析错误。
+				if math.IsNaN(v) || math.IsInf(v, 0) {
+					return rep, fmt.Errorf("non-finite float32 sample at index %d", count)
+				}
+			}
+			a := math.Abs(v)
+			if a > peak {
+				peak = a
+			}
+			sumSq += v * v
+			if a < 0.00316 { // -50 dBFS
+				silent++
+			}
+			if a >= 0.999 {
+				clipped++
+			}
+			count++
+		}
+		carry = append([]byte{}, chunk[whole:]...)
+		if rerr == io.EOF {
+			break
+		}
+		if rerr != nil {
+			return rep, rerr
+		}
+	}
+	if count == 0 {
 		return rep, fmt.Errorf("no samples")
 	}
-	var peak, sumSq float64
-	var silent, clipped int
-	for _, s := range samples {
-		a := math.Abs(s)
-		if a > peak {
-			peak = a
-		}
-		sumSq += s * s
-		if a < 0.00316 { // -50 dBFS
-			silent++
-		}
-		if a >= 0.999 {
-			clipped++
-		}
-	}
-	n := float64(len(samples))
+	n := float64(count)
 	rep.SampleRate = rate
 	rep.Channels = channels
 	rep.DurationS = round3(n / float64(channels) / float64(rate))
