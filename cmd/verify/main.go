@@ -58,6 +58,26 @@ type Segment struct {
 	Silent   bool    `json:"silent"`
 }
 
+// MarshalJSON emits null for non-finite dB values: a fully silent
+// segment measures -inf, which encoding/json rejects outright, so
+// -json used to print nothing (the encode error was swallowed) for
+// exactly the films that fail the silence check.
+func (s Segment) MarshalJSON() ([]byte, error) {
+	finite := func(v float64) *float64 {
+		if math.IsInf(v, 0) || math.IsNaN(v) {
+			return nil
+		}
+		return &v
+	}
+	type segmentJSON struct {
+		StartSec float64  `json:"start_sec"`
+		MeanDB   *float64 `json:"mean_db"`
+		MaxDB    *float64 `json:"max_db"`
+		Silent   bool     `json:"silent"`
+	}
+	return json.Marshal(segmentJSON{s.StartSec, finite(s.MeanDB), finite(s.MaxDB), s.Silent})
+}
+
 type Report struct {
 	File        string    `json:"file"`
 	Width       int       `json:"width"`
@@ -301,7 +321,10 @@ func main() {
 	if *asJSON {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
-		_ = enc.Encode(rep)
+		if err := enc.Encode(rep); err != nil {
+			fmt.Fprintln(os.Stderr, "encode report:", err)
+			os.Exit(2)
+		}
 	} else {
 		fmt.Printf("%s\n  %dx%d  %d frames counted  %.2fs  %.1fMB  %.1f Mbps\n",
 			rep.File, rep.Width, rep.Height, rep.Frames, rep.DurationSec, rep.SizeMB, rep.BitrateMbps)

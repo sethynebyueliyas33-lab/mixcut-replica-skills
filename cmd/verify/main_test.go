@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
+	"encoding/json"
 	"math"
+	"strings"
 	"testing"
 )
 
@@ -70,5 +72,21 @@ func TestSegmentCount(t *testing.T) {
 	}
 	if _, err := segmentCount(1e9, 0.1); err == nil {
 		t.Fatal("absurd duration/seg must hit the segment cap")
+	}
+}
+
+func TestReportJSONSilentSegment(t *testing.T) {
+	// -inf dB (fully silent) must not break -json output.
+	rep := &Report{Segments: []Segment{
+		{StartSec: 0, MeanDB: math.Inf(-1), MaxDB: math.Inf(-1), Silent: true},
+		{StartSec: 3, MeanDB: -12.4, MaxDB: -1.2},
+	}}
+	out, err := json.Marshal(rep)
+	if err != nil {
+		t.Fatalf("marshal silent report: %v", err)
+	}
+	if !strings.Contains(string(out), `"mean_db":null`) ||
+		!strings.Contains(string(out), `"mean_db":-12.4`) {
+		t.Fatalf("unexpected json: %s", out)
 	}
 }
