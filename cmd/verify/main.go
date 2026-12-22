@@ -76,6 +76,15 @@ type Report struct {
 }
 
 const (
+	// Segment length bounds: -seg 0/negative/NaN used to reach
+	// make([]Segment, ceil(duration/seg)) and panic (or try to
+	// allocate an absurd slice for a tiny seg on a long film).
+	// 0.1s is already far finer than the 3s default; 3600s caps
+	// the other end. Total segments are capped too, so a bogus
+	// duration from probe metadata cannot allocate unboundedly.
+	minSegSec   = 0.1
+	maxSegSec   = 3600.0
+	maxSegments = 10000
 	// Phone preview streams the file; above ~10 Mbps a 30-40s film
 	// stalls and drops audio mid-playback (E11, measured 12.8 Mbps).
 	bitrateWarnMbps = 10.0
@@ -174,7 +183,27 @@ func moovBeforeMdat(r io.ReaderAt, size int64) bool {
 	return false
 }
 
+// segmentCount validates segSec and returns how many volume
+// segments a film of durationSec needs, or an error for a seg
+// outside [minSegSec, maxSegSec] / a count past maxSegments.
+func segmentCount(durationSec, segSec float64) (int, error) {
+	if math.IsNaN(segSec) || math.IsInf(segSec, 0) || segSec < minSegSec || segSec > maxSegSec {
+		return 0, fmt.Errorf("invalid -seg %v: want %v..%v seconds", segSec, minSegSec, maxSegSec)
+	}
+	if durationSec <= 0 || math.IsNaN(durationSec) || math.IsInf(durationSec, 0) {
+		return 0, nil
+	}
+	n := math.Ceil(durationSec / segSec)
+	if n > maxSegments {
+		return 0, fmt.Errorf("too many segments: %.0fs at %vs each exceeds %d; use a larger -seg", durationSec, segSec, maxSegments)
+	}
+	return int(n), nil
+}
+
 func verify(path string, segSec float64) (*Report, error) {
+	if _, err := segmentCount(0, segSec); err != nil {
+		return nil, err
+	}
 	p, err := probe(path)
 	if err != nil {
 		return nil, err
@@ -206,7 +235,10 @@ func verify(path string, segSec float64) (*Report, error) {
 	rep.DecodeOK = decodeOK(path)
 
 	if rep.HasAudio && rep.DurationSec > 0 {
-		n := int(math.Ceil(rep.DurationSec / segSec))
+		n, err := segmentCount(rep.DurationSec, segSec)
+		if err != nil {
+			return nil, err
+		}
 		rep.Segments = make([]Segment, n)
 		var wg sync.WaitGroup
 		sem := make(chan struct{}, 4)

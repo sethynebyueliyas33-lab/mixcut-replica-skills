@@ -55,3 +55,20 @@ func TestJudge(t *testing.T) {
 		t.Fatal("silent segment must fail")
 	}
 }
+
+func TestSegmentCount(t *testing.T) {
+	if n, err := segmentCount(30, 3); err != nil || n != 10 {
+		t.Fatalf("30s/3s: got %d, %v", n, err)
+	}
+	if n, err := segmentCount(0, 3); err != nil || n != 0 {
+		t.Fatalf("no duration: got %d, %v", n, err)
+	}
+	for _, seg := range []float64{0, -1, 0.01, 3601, math.NaN(), math.Inf(1)} {
+		if _, err := segmentCount(30, seg); err == nil {
+			t.Fatalf("seg %v must be rejected, not panic in make()", seg)
+		}
+	}
+	if _, err := segmentCount(1e9, 0.1); err == nil {
+		t.Fatal("absurd duration/seg must hit the segment cap")
+	}
+}
