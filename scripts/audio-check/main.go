@@ -150,7 +150,11 @@ func analyzeAt(name string, r io.ReaderAt, size int64) (report, error) {
 			if csize < 16 {
 				return rep, fmt.Errorf("fmt chunk too small")
 			}
-			fmtBuf := make([]byte, 16)
+			fmtLen := csize
+			if fmtLen > 40 {
+				fmtLen = 40
+			}
+			fmtBuf := make([]byte, fmtLen)
 			if _, err := r.ReadAt(fmtBuf, body); err != nil {
 				return rep, err
 			}
@@ -158,6 +162,18 @@ func analyzeAt(name string, r io.ReaderAt, size int64) (report, error) {
 			channels = int(binary.LittleEndian.Uint16(fmtBuf[2:]))
 			rate = int(binary.LittleEndian.Uint32(fmtBuf[4:]))
 			bits = int(binary.LittleEndian.Uint16(fmtBuf[14:]))
+			if format == 0xfffe {
+				// WAVE_FORMAT_EXTENSIBLE: ffmpeg writes it for >2
+				// channels; the real format tag is the first word
+				// of the SubFormat GUID at offset 24, followed by
+				// the fixed KSDATAFORMAT tail. Without this a 5.1
+				// extract was rejected as "unsupported format".
+				tail := []byte{0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}
+				if csize < 40 || string(fmtBuf[28:40]) != string(tail) {
+					return rep, fmt.Errorf("malformed WAVE_FORMAT_EXTENSIBLE fmt chunk")
+				}
+				format = int(binary.LittleEndian.Uint16(fmtBuf[24:]))
+			}
 		case "data":
 			dataOff, dataSize, dataFound = body, csize, true
 		}

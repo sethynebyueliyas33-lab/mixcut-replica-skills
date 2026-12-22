@@ -210,3 +210,48 @@ func TestChunkOrderPaddingAndTruncation(t *testing.T) {
 		t.Fatalf("trunc rc=%d want 2", rc)
 	}
 }
+
+// ffmpeg 写 >2 声道 WAV 用 WAVE_FORMAT_EXTENSIBLE（tag 0xfffe，
+// 真格式在 SubFormat GUID 里）；曾被当不支持格式拒掉（rc2）。
+func TestExtensiblePCM16Passes(t *testing.T) {
+	samples := sine(44100*6, 0.5)
+	data := make([]byte, 2*len(samples))
+	for i, s := range samples {
+		binary.LittleEndian.PutUint16(data[2*i:], uint16(s))
+	}
+	var buf bytes.Buffer
+	buf.WriteString("RIFF")
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(4+48+8+len(data)))
+	buf.WriteString("WAVEfmt ")
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(40))
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(0xfffe))
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(6))
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(44100))
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(44100*6*2))
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(6*2))
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(16))
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(22))   // cbSize
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(16))   // valid bits
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(0x3f)) // channel mask
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(1))    // SubFormat: PCM
+	buf.Write([]byte{0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71})
+	buf.WriteString("data")
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(len(data)))
+	buf.Write(data)
+	rep, err := analyze("x.wav", buf.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Channels != 6 || rep.DurationS != 1 {
+		t.Fatalf("rep=%+v", rep)
+	}
+	if rc, out := runFile(t, buf.Bytes()); rc != 0 {
+		t.Fatalf("rc=%d out=%s", rc, out)
+	}
+	// GUID 尾不对的 extensible 仍须拒绝，不许蒙混。
+	bad := append([]byte{}, buf.Bytes()...)
+	bad[12+8+39] ^= 0xff
+	if _, err := analyze("x.wav", bad); err == nil {
+		t.Fatal("malformed extensible GUID should error")
+	}
+}
