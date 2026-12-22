@@ -8,6 +8,11 @@ venv/
 *.pem
 *.key
 cookies*.json
+id_rsa*
+id_ed25519*
+credentials*
+*secret*
+*token*
 .DS_Store
 # local media work files
 *.mp4
