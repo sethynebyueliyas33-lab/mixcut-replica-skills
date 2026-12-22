@@ -11,12 +11,14 @@ jobs:
       - run: go vet ./...
       - run: go test ./...
       - run: go build -o verify ./cmd/verify
-      - name: subtitle-check, frame-check and audio-check modules
+      - name: verify-video, subtitle-check, frame-check and audio-check modules
         run: |
-          for d in scripts/subtitle-check scripts/frame-check scripts/audio-check; do
+          for d in scripts/verify-video scripts/subtitle-check scripts/frame-check scripts/audio-check; do
             echo "== $d"
             (cd "$d" && go vet ./... && go test ./... && go build -o /tmp/"$(basename "$d")" .)
           done
+      - name: legacy Python script compiles
+        run: python3 -m py_compile scripts/verify_video.py
       - name: smoke test on a generated film
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg

@@ -17,3 +17,10 @@ cookies*.json
 *.mp3
 work/
 out/
+
+# Go build outputs
+/verify
+scripts/verify-video/verify-video
+scripts/subtitle-check/subtitle-check
+scripts/frame-check/frame-check
+scripts/audio-check/audio-check
