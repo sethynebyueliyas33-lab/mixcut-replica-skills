@@ -60,7 +60,7 @@
 - `scripts/verify-video/` — 轻量验收工具（Go 单二进制：数帧/解码，退出码 0/1/2，含单元测试与 README 对照表）
 - `scripts/subtitle-check/` — 字幕黑框校验（Go 单二进制：抽帧判定框位/框高/字行，单测 8 例）
 - `scripts/frame-check/` — 黑边/黑尾校验（Go 单二进制：抽帧判定 letterbox/pillarbox 黑边与纯黑帧，单测 9 例）
-- `scripts/audio-check/` — 音量门禁（Go 单二进制：WAV peak/RMS/静音占比/削波占比，单测 16 例）
+- `scripts/audio-check/` — 音量门禁（Go 单二进制：WAV peak/RMS/静音占比/削波占比，单测 17 例）
 - `scripts/verify_video.py` — 旧验收脚本（数帧/解码），保留对照，已被 Go 版替代
 
 ## 6. 错误日志（摘要，全文见 cases/ 与 pipelines.md）

@@ -128,9 +128,15 @@ func analyzeAt(name string, r io.ReaderAt, size int64) (report, error) {
 	if _, err := r.ReadAt(head, 0); err != nil {
 		return rep, err
 	}
-	if string(head[0:4]) != "RIFF" || string(head[8:12]) != "WAVE" {
+	// RF64 is what ffmpeg writes once a WAV passes 4 GiB (long soundtrack
+	// extract): "RF64" magic, 0xFFFFFFFF placeholder sizes, and the real
+	// 64-bit data size in a leading ds64 chunk. Rejecting it forced a
+	// re-encode/split just to check volume on exactly the longest files.
+	rf64 := string(head[0:4]) == "RF64"
+	if (!rf64 && string(head[0:4]) != "RIFF") || string(head[8:12]) != "WAVE" {
 		return rep, fmt.Errorf("not a RIFF/WAVE file")
 	}
+	var ds64DataSize int64 = -1
 	var format, channels, rate, bits int
 	var dataOff, dataSize int64
 	dataFound := false
@@ -142,10 +148,25 @@ func analyzeAt(name string, r io.ReaderAt, size int64) (report, error) {
 		id := string(chunkHead[0:4])
 		csize := int64(binary.LittleEndian.Uint32(chunkHead[4:8]))
 		body := off + 8
+		if rf64 && id == "data" && csize == 0xffffffff {
+			if ds64DataSize < 0 {
+				return rep, fmt.Errorf("RF64 data chunk without preceding ds64")
+			}
+			csize = ds64DataSize
+		}
 		if body+csize > size {
 			return rep, fmt.Errorf("truncated chunk %q", id)
 		}
 		switch id {
+		case "ds64":
+			if csize < 28 {
+				return rep, fmt.Errorf("ds64 chunk too small")
+			}
+			ds := make([]byte, 28)
+			if _, err := r.ReadAt(ds, body); err != nil {
+				return rep, err
+			}
+			ds64DataSize = int64(binary.LittleEndian.Uint64(ds[8:16]))
 		case "fmt ":
 			if csize < 16 {
 				return rep, fmt.Errorf("fmt chunk too small")

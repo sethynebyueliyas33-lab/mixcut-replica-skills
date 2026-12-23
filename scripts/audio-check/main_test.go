@@ -419,3 +419,45 @@ func TestFloat64SineAndNonFinite(t *testing.T) {
 		t.Fatalf("NaN float64 rc=%d want 2", rc)
 	}
 }
+
+func TestRF64SinePassesAndMissingDS64Rejected(t *testing.T) {
+	// Build an RF64 file the way ffmpeg does for >4 GiB: RF64 magic,
+	// 0xFFFFFFFF placeholder sizes, ds64 carrying the real data size.
+	samples := sine(44100, 0.5)
+	data := make([]byte, 2*len(samples))
+	for i, s := range samples {
+		binary.LittleEndian.PutUint16(data[2*i:], uint16(s))
+	}
+	build := func(withDS64 bool) []byte {
+		var buf bytes.Buffer
+		buf.WriteString("RF64")
+		_ = binary.Write(&buf, binary.LittleEndian, uint32(0xffffffff))
+		buf.WriteString("WAVE")
+		if withDS64 {
+			buf.WriteString("ds64")
+			_ = binary.Write(&buf, binary.LittleEndian, uint32(28))
+			_ = binary.Write(&buf, binary.LittleEndian, uint64(0))         // riffSize64
+			_ = binary.Write(&buf, binary.LittleEndian, uint64(len(data))) // dataSize64
+			_ = binary.Write(&buf, binary.LittleEndian, uint64(len(samples)))
+			_ = binary.Write(&buf, binary.LittleEndian, uint32(0)) // table length
+		}
+		buf.WriteString("fmt ")
+		_ = binary.Write(&buf, binary.LittleEndian, uint32(16))
+		_ = binary.Write(&buf, binary.LittleEndian, uint16(1))
+		_ = binary.Write(&buf, binary.LittleEndian, uint16(1))
+		_ = binary.Write(&buf, binary.LittleEndian, uint32(44100))
+		_ = binary.Write(&buf, binary.LittleEndian, uint32(88200))
+		_ = binary.Write(&buf, binary.LittleEndian, uint16(2))
+		_ = binary.Write(&buf, binary.LittleEndian, uint16(16))
+		buf.WriteString("data")
+		_ = binary.Write(&buf, binary.LittleEndian, uint32(0xffffffff))
+		buf.Write(data)
+		return buf.Bytes()
+	}
+	if rc, out := runFile(t, build(true)); rc != 0 {
+		t.Fatalf("RF64 rc=%d out=%s", rc, out)
+	}
+	if rc, _ := runFile(t, build(false)); rc != 2 {
+		t.Fatalf("RF64 without ds64 rc=%d want 2", rc)
+	}
+}
