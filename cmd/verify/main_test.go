@@ -44,7 +44,8 @@ func TestMoovBeforeMdat(t *testing.T) {
 }
 
 func TestJudge(t *testing.T) {
-	rep := &Report{Frames: 100, DecodeOK: true, HasAudio: true, Faststart: true,
+	rep := &Report{Width: 1080, Height: 1350, Frames: 100, DurationSec: 24,
+		DecodeOK: true, HasAudio: true, Faststart: true,
 		BitrateMbps: 12.8,
 		Segments:    []Segment{{StartSec: 0, MeanDB: -12, MaxDB: -1}}}
 	judge(rep)
@@ -55,6 +56,20 @@ func TestJudge(t *testing.T) {
 	judge(rep)
 	if rep.Pass {
 		t.Fatal("silent segment must fail")
+	}
+	// Missing dimensions/duration (unparseable probe metadata) must
+	// fail: duration 0 also skips the segment-volume scan, so a
+	// PASS here would mean silence was never checked.
+	for _, bad := range []*Report{
+		{Height: 1350, Frames: 100, DurationSec: 24, DecodeOK: true, HasAudio: true, Faststart: true},
+		{Width: 1080, Frames: 100, DurationSec: 24, DecodeOK: true, HasAudio: true, Faststart: true},
+		{Width: 1080, Height: 1350, Frames: 100, DecodeOK: true, HasAudio: true, Faststart: true},
+		{Width: 1080, Height: 1350, Frames: 100, DurationSec: math.NaN(), DecodeOK: true, HasAudio: true, Faststart: true},
+	} {
+		judge(bad)
+		if bad.Pass || len(bad.Failures) == 0 {
+			t.Fatalf("incomplete probe must fail: %+v", bad)
+		}
 	}
 }
 

@@ -282,6 +282,15 @@ func judge(rep *Report) {
 	if rep.Frames == 0 {
 		rep.Failures = append(rep.Failures, "no frames counted")
 	}
+	if rep.Width <= 0 || rep.Height <= 0 {
+		rep.Failures = append(rep.Failures, "no video dimensions probed")
+	}
+	// A missing/unparseable duration parses to 0, which also skips
+	// the segment-volume scan in verify(); without this failure a
+	// film whose silence was never checked could still PASS.
+	if rep.DurationSec <= 0 || math.IsNaN(rep.DurationSec) || math.IsInf(rep.DurationSec, 0) {
+		rep.Failures = append(rep.Failures, "no duration probed, segment volume unchecked")
+	}
 	if !rep.DecodeOK {
 		rep.Failures = append(rep.Failures, "decode errors")
 	}
