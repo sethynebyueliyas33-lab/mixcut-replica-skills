@@ -255,3 +255,52 @@ func TestExtensiblePCM16Passes(t *testing.T) {
 		t.Fatal("malformed extensible GUID should error")
 	}
 }
+
+// PCM24 (ffmpeg pcm_s24le / DAW export) was rejected as unsupported.
+// Negative full-scale must sign-extend, not wrap to a quiet positive.
+func TestPCM24SineAndNegativeFullScale(t *testing.T) {
+	n := 44100
+	data := make([]byte, 3*n)
+	for i := 0; i < n; i++ {
+		v := int32(0.5 * 8388607 * math.Sin(2*math.Pi*440*float64(i)/44100))
+		data[3*i] = byte(v)
+		data[3*i+1] = byte(v >> 8)
+		data[3*i+2] = byte(v >> 16)
+	}
+	var buf bytes.Buffer
+	buf.WriteString("RIFF")
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(36+len(data)))
+	buf.WriteString("WAVEfmt ")
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(16))
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(1))
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(1))
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(44100))
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(44100*3))
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(3))
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(24))
+	buf.WriteString("data")
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(len(data)))
+	buf.Write(data)
+	rep, err := analyze("x.wav", buf.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.DurationS != 1 || rep.PeakDBFS < -6.2 || rep.PeakDBFS > -5.9 {
+		t.Fatalf("rep=%+v", rep)
+	}
+	if rc, out := runFile(t, buf.Bytes()); rc != 0 {
+		t.Fatalf("rc=%d out=%s", rc, out)
+	}
+	// All samples at -8388608: peak 0 dBFS and everything clipped.
+	for i := 0; i < n; i++ {
+		data[3*i], data[3*i+1], data[3*i+2] = 0x00, 0x00, 0x80
+	}
+	copy(buf.Bytes()[44:], data)
+	rep, err = analyze("x.wav", buf.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.PeakDBFS != 0 || rep.ClipRatio != 1 {
+		t.Fatalf("negative full-scale rep=%+v", rep)
+	}
+}
