@@ -187,6 +187,11 @@ func analyzeAt(name string, r io.ReaderAt, size int64) (report, error) {
 	}
 	var sampleBytes int
 	switch {
+	case format == 1 && bits == 8:
+		// PCM8 (ffmpeg pcm_u8) is unsigned, unlike every wider PCM:
+		// silence is 128, not 0. Reading it as signed would report a
+		// silent file as full-scale DC and pass the gate.
+		sampleBytes = 1
 	case format == 1 && bits == 16:
 		sampleBytes = 2
 	case format == 1 && bits == 24:
@@ -199,8 +204,11 @@ func analyzeAt(name string, r io.ReaderAt, size int64) (report, error) {
 		sampleBytes = 4
 	case format == 3 && bits == 32:
 		sampleBytes = 4
+	case format == 3 && bits == 64:
+		// float64 (ffmpeg pcm_f64le): same non-finite hazard as float32.
+		sampleBytes = 8
 	default:
-		return rep, fmt.Errorf("unsupported WAV format %d bits %d (want PCM16/PCM24/PCM32 or float32)", format, bits)
+		return rep, fmt.Errorf("unsupported WAV format %d bits %d (want PCM8/16/24/32 or float32/64)", format, bits)
 	}
 	var peak, sumSq float64
 	var silent, clipped, count int64
@@ -213,21 +221,26 @@ func analyzeAt(name string, r io.ReaderAt, size int64) (report, error) {
 		whole := len(chunk) / sampleBytes * sampleBytes
 		for i := 0; i < whole; i += sampleBytes {
 			var v float64
-			if sampleBytes == 2 {
+			switch {
+			case format == 1 && bits == 8:
+				v = (float64(chunk[i]) - 128) / 128
+			case format == 1 && bits == 16:
 				v = float64(int16(binary.LittleEndian.Uint16(chunk[i:]))) / 32768
-			} else if sampleBytes == 3 {
+			case format == 1 && bits == 24:
 				// 24-bit little-endian, sign-extended via int32 shift.
 				n := int32(chunk[i]) | int32(chunk[i+1])<<8 | int32(chunk[i+2])<<16
 				v = float64(n<<8>>8) / 8388608
-			} else if format == 1 {
+			case format == 1: // PCM32
 				v = float64(int32(binary.LittleEndian.Uint32(chunk[i:]))) / 2147483648
-			} else {
+			case bits == 32:
 				v = float64(math.Float32frombits(binary.LittleEndian.Uint32(chunk[i:])))
+			default: // float64
+				v = math.Float64frombits(binary.LittleEndian.Uint64(chunk[i:]))
+			}
+			if format == 3 && (math.IsNaN(v) || math.IsInf(v, 0)) {
 				// NaN/Inf 采样会污染 peak/RMS：比较全为假、JSON 编码失败，
 				// 曾导致混入 NaN 的响亮音频退出码 0 且无输出。直接判解析错误。
-				if math.IsNaN(v) || math.IsInf(v, 0) {
-					return rep, fmt.Errorf("non-finite float32 sample at index %d", count)
-				}
+				return rep, fmt.Errorf("non-finite float sample at index %d", count)
 			}
 			a := math.Abs(v)
 			if a > peak {

@@ -350,3 +350,72 @@ func TestPCM32SineAndNegativeFullScale(t *testing.T) {
 		t.Fatalf("negative full-scale rep=%+v", rep)
 	}
 }
+
+func wavRaw(format, bits int, data []byte) []byte {
+	var buf bytes.Buffer
+	buf.WriteString("RIFF")
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(36+len(data)))
+	buf.WriteString("WAVEfmt ")
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(16))
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(format))
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(1))
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(44100))
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(44100*bits/8))
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(bits/8))
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(bits))
+	buf.WriteString("data")
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(len(data)))
+	buf.Write(data)
+	return buf.Bytes()
+}
+
+// PCM8 (ffmpeg pcm_u8) is unsigned: silence is 128. Decoded as signed,
+// a silent file would read as full-scale DC and pass the gate.
+func TestPCM8UnsignedSilenceAndSine(t *testing.T) {
+	n := 44100
+	data := make([]byte, n)
+	for i := range data {
+		data[i] = byte(128 + 64*math.Sin(2*math.Pi*440*float64(i)/44100))
+	}
+	rep, err := analyze("x.wav", wavRaw(1, 8, data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.DurationS != 1 || rep.PeakDBFS < -6.2 || rep.PeakDBFS > -5.9 {
+		t.Fatalf("rep=%+v", rep)
+	}
+	if rc, out := runFile(t, wavRaw(1, 8, data)); rc != 0 {
+		t.Fatalf("rc=%d out=%s", rc, out)
+	}
+	for i := range data {
+		data[i] = 128 // unsigned silence
+	}
+	if rc, out := runFile(t, wavRaw(1, 8, data)); rc != 1 {
+		t.Fatalf("silent PCM8 rc=%d want 1 out=%s", rc, out)
+	}
+}
+
+// float64 (ffmpeg pcm_f64le) carries the same NaN/Inf gate-bypass
+// hazard as float32 and must be rejected the same way.
+func TestFloat64SineAndNonFinite(t *testing.T) {
+	n := 44100
+	data := make([]byte, 8*n)
+	for i := 0; i < n; i++ {
+		v := 0.5 * math.Sin(2*math.Pi*440*float64(i)/44100)
+		binary.LittleEndian.PutUint64(data[8*i:], math.Float64bits(v))
+	}
+	rep, err := analyze("x.wav", wavRaw(3, 64, data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.DurationS != 1 || rep.PeakDBFS < -6.2 || rep.PeakDBFS > -5.9 {
+		t.Fatalf("rep=%+v", rep)
+	}
+	if rc, out := runFile(t, wavRaw(3, 64, data)); rc != 0 {
+		t.Fatalf("rc=%d out=%s", rc, out)
+	}
+	binary.LittleEndian.PutUint64(data[800:], math.Float64bits(math.NaN()))
+	if rc, _ := runFile(t, wavRaw(3, 64, data)); rc != 2 {
+		t.Fatalf("NaN float64 rc=%d want 2", rc)
+	}
+}

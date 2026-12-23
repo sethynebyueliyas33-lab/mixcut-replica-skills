@@ -60,7 +60,7 @@
 - `scripts/verify-video/` — 轻量验收工具（Go 单二进制：数帧/解码，退出码 0/1/2，含单元测试与 README 对照表）
 - `scripts/subtitle-check/` — 字幕黑框校验（Go 单二进制：抽帧判定框位/框高/字行，单测 7 例）
 - `scripts/frame-check/` — 黑边/黑尾校验（Go 单二进制：抽帧判定 letterbox/pillarbox 黑边与纯黑帧，单测 9 例）
-- `scripts/audio-check/` — 音量门禁（Go 单二进制：WAV peak/RMS/静音占比/削波占比，单测 11 例）
+- `scripts/audio-check/` — 音量门禁（Go 单二进制：WAV peak/RMS/静音占比/削波占比，单测 16 例）
 - `scripts/verify_video.py` — 旧验收脚本（数帧/解码），保留对照，已被 Go 版替代
 
 ## 6. 错误日志（摘要，全文见 cases/ 与 pipelines.md）
@@ -106,6 +106,6 @@
 `scripts/frame-check`（Go，抽帧判定四边黑边占比与纯黑帧，单测 9/9、
 真帧正常通过、letterbox 与纯黑拦下，字幕黑框带字不误判）；音量门禁
 `scripts/audio-check`（Go，抽音轨 WAV 判定 peak/RMS dBFS、静音与削波占比，
-单测 11/11、真 tone 通过纯静音拦下）；旧 Python 脚本保留
+单测 16/16、真 tone 通过纯静音拦下）；旧 Python 脚本保留
 对照（只数帧+解码，缺逐段音量与码率检查，正是 E11 漏检的原因）。文档与实录
 Markdown；管线胶水 Shell/ffmpeg。Python 留给数据处理与快速脚本场景。
