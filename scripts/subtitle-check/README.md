@@ -13,7 +13,7 @@ cd scripts/subtitle-check && go build -o subtitle-check .
 ./subtitle-check frame1.png frame2.png
 ```
 
-逐帧输出一行 JSON：`file`、`width`、`height`、`box_top_ratio`（框顶位置）、`box_height_ratio`（框高占比）、`dark_ratio`（框内暗像素占比）、`text_ratio`（框内字像素占比）、`lines`（字行数，双语应为 2）、`ok`、`error`（通过时省略）。
+逐帧输出一行 JSON：`file`、`width`、`height`、`box_top_ratio`（框顶位置）、`box_height_ratio`（框高占比）、`box_bottom_gap_ratio`（框底到画面底留白占比）、`dark_ratio`（框内暗像素占比）、`text_ratio`（框内字像素占比）、`lines`（字行数，双语应为 2）、`ok`、`error`（通过时省略）。
 
 退出码：0 全部通过 / 1 有帧不通过或打不开 / 2 用法错误。输入只认 PNG/JPG 抽帧图，不直接吃视频，先用上面的 ffmpeg 抽帧。
 
@@ -27,6 +27,7 @@ cd scripts/subtitle-check && go build -o subtitle-check .
 | 扫描区 | 底部 40% | 字幕在底部 |
 | 框高占比 | 0.03 ~ 0.30 | 太薄不是字幕，太高遮画面 |
 | 框顶位置 | ≥ 0.55 | 不许爬到画面中部 |
+| 框底留白 | ≤ 0.05 | 浮在画面里的黑带不是底部字幕框 |
 | 字像素占比 | 0.001 ~ 0.45 | 框里必须有字，且是黑底白字不是反白 |
 | 字行数 | ≥ 1（双语目标 2） | 英上中下两行 |
 
@@ -38,4 +39,4 @@ cd scripts/subtitle-check && go build -o subtitle-check .
 go vet ./... && go test ./...
 ```
 
-合成帧覆盖：双行黑框通过、单行通过、无框失败、框太高失败、空框失败、退出码 0/1/2。
+合成帧覆盖：双行黑框通过、单行通过、无框失败、框太高失败、浮框失败、空框失败、退出码 0/1/2。

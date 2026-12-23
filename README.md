@@ -58,7 +58,7 @@
 - `FORM.md` — 自主混剪默认形式、选曲质感标准、别扭感自查、加料清单、交付铁律
 - `cmd/verify/` — 验收工具（Go 单二进制：数帧/解码/逐段音量/faststart/码率警告，含单元测试）
 - `scripts/verify-video/` — 轻量验收工具（Go 单二进制：数帧/解码，退出码 0/1/2，含单元测试与 README 对照表）
-- `scripts/subtitle-check/` — 字幕黑框校验（Go 单二进制：抽帧判定框位/框高/字行，单测 7 例）
+- `scripts/subtitle-check/` — 字幕黑框校验（Go 单二进制：抽帧判定框位/框高/字行，单测 8 例）
 - `scripts/frame-check/` — 黑边/黑尾校验（Go 单二进制：抽帧判定 letterbox/pillarbox 黑边与纯黑帧，单测 9 例）
 - `scripts/audio-check/` — 音量门禁（Go 单二进制：WAV peak/RMS/静音占比/削波占比，单测 16 例）
 - `scripts/verify_video.py` — 旧验收脚本（数帧/解码），保留对照，已被 Go 版替代
@@ -101,7 +101,7 @@
 按组件选语言，不单一 Python：验收工具 Go 单二进制（`cmd/verify`，无解释器依赖、
 类型化解析、逐段音量并发检查，本地 vet/test/build 实测通过）；轻量数帧/解码
 检查另有 `scripts/verify-video`（Go，vet 干净、单测 8/8、真视频实测）；字幕黑框
-门禁 `scripts/subtitle-check`（Go，抽帧判定框位/框高/暗占比/字行，单测 7/7、
+门禁 `scripts/subtitle-check`（Go，抽帧判定框位/框高/暗占比/字行，单测 8/8、
 真帧双行通过、生肉无框拦下，退出码 0/1/2）；黑边/黑尾门禁
 `scripts/frame-check`（Go，抽帧判定四边黑边占比与纯黑帧，单测 9/9、
 真帧正常通过、letterbox 与纯黑拦下，字幕黑框带字不误判）；音量门禁

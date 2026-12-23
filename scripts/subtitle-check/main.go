@@ -21,6 +21,7 @@ type Report struct {
 	Height         int     `json:"height"`
 	BoxTopRatio    float64 `json:"box_top_ratio"`
 	BoxHeightRatio float64 `json:"box_height_ratio"`
+	BoxBottomGap   float64 `json:"box_bottom_gap_ratio"`
 	DarkRatio      float64 `json:"dark_ratio"`
 	TextRatio      float64 `json:"text_ratio"`
 	Lines          int     `json:"lines"`
@@ -37,6 +38,7 @@ const (
 	minBoxHeight  = 0.03
 	maxBoxHeight  = 0.30 // 框再高就遮画面
 	minBoxTop     = 0.55
+	maxBottomGap  = 0.05 // 框底到画面底的留白上限：浮在画面中间的黑带不是底部字幕框
 	minTextRatio  = 0.001
 	maxTextRatio  = 0.45
 	textRowMin    = 0.005 // 行亮像素占比达到此值算有字行
@@ -91,6 +93,7 @@ func analyze(img image.Image) Report {
 	boxTop, boxBottom := bestStart, bestStart+bestLen
 	rep.BoxTopRatio = float64(boxTop) / float64(h)
 	rep.BoxHeightRatio = float64(bestLen) / float64(h)
+	rep.BoxBottomGap = float64(h-boxBottom) / float64(h)
 	// 框内统计：暗占比、字占比、字行数（亮行投影连通段）
 	darkPx, brightPx := 0, 0
 	lines, gap := 0, 0
@@ -132,6 +135,8 @@ func analyze(img image.Image) Report {
 		rep.Error = "subtitle box too tall, covers picture"
 	case rep.BoxTopRatio < minBoxTop:
 		rep.Error = "subtitle box not in bottom band"
+	case rep.BoxBottomGap > maxBottomGap:
+		rep.Error = "subtitle box floats above bottom edge"
 	case rep.DarkRatio < minDarkRatio:
 		rep.Error = "subtitle box not dark enough"
 	case rep.TextRatio < minTextRatio:

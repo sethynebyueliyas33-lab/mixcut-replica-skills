@@ -75,6 +75,15 @@ func TestBoxTooTallFails(t *testing.T) {
 	}
 }
 
+func TestFloatingBoxFails(t *testing.T) {
+	// 黑框 350..420、框下还有 80px 画面：是画面里的黑带，不是底部字幕框。
+	// 原判定只看框顶/框高，这种浮框会放行生肉。
+	rep := analyze(synth(350, 70, 2))
+	if rep.OK || rep.BoxBottomGap <= maxBottomGap {
+		t.Fatalf("浮框应失败, got %+v", rep)
+	}
+}
+
 func TestEmptyBoxFails(t *testing.T) {
 	rep := analyze(synth(420, 70, 0))
 	if rep.OK {
