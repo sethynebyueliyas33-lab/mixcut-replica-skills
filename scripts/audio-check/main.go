@@ -193,10 +193,14 @@ func analyzeAt(name string, r io.ReaderAt, size int64) (report, error) {
 		// PCM24 is the usual DAW/editing export (ffmpeg pcm_s24le);
 		// rejecting it forced a needless re-encode just to check volume.
 		sampleBytes = 3
+	case format == 1 && bits == 32:
+		// PCM32 (ffmpeg pcm_s32le) is the other common lossless export;
+		// same width as float32, so decoding must key on format, not size.
+		sampleBytes = 4
 	case format == 3 && bits == 32:
 		sampleBytes = 4
 	default:
-		return rep, fmt.Errorf("unsupported WAV format %d bits %d (want PCM16/PCM24 or float32)", format, bits)
+		return rep, fmt.Errorf("unsupported WAV format %d bits %d (want PCM16/PCM24/PCM32 or float32)", format, bits)
 	}
 	var peak, sumSq float64
 	var silent, clipped, count int64
@@ -215,6 +219,8 @@ func analyzeAt(name string, r io.ReaderAt, size int64) (report, error) {
 				// 24-bit little-endian, sign-extended via int32 shift.
 				n := int32(chunk[i]) | int32(chunk[i+1])<<8 | int32(chunk[i+2])<<16
 				v = float64(n<<8>>8) / 8388608
+			} else if format == 1 {
+				v = float64(int32(binary.LittleEndian.Uint32(chunk[i:]))) / 2147483648
 			} else {
 				v = float64(math.Float32frombits(binary.LittleEndian.Uint32(chunk[i:])))
 				// NaN/Inf 采样会污染 peak/RMS：比较全为假、JSON 编码失败，

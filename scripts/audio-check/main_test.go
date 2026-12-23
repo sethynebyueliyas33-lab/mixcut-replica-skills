@@ -304,3 +304,49 @@ func TestPCM24SineAndNegativeFullScale(t *testing.T) {
 		t.Fatalf("negative full-scale rep=%+v", rep)
 	}
 }
+
+// PCM32 (ffmpeg pcm_s32le) shares float32's 4-byte width; decoding must
+// key on the format tag or a loud PCM32 file reads as tiny float values.
+func TestPCM32SineAndNegativeFullScale(t *testing.T) {
+	n := 44100
+	data := make([]byte, 4*n)
+	for i := 0; i < n; i++ {
+		v := int32(0.5 * 2147483647 * math.Sin(2*math.Pi*440*float64(i)/44100))
+		binary.LittleEndian.PutUint32(data[4*i:], uint32(v))
+	}
+	var buf bytes.Buffer
+	buf.WriteString("RIFF")
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(36+len(data)))
+	buf.WriteString("WAVEfmt ")
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(16))
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(1))
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(1))
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(44100))
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(44100*4))
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(4))
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(32))
+	buf.WriteString("data")
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(len(data)))
+	buf.Write(data)
+	rep, err := analyze("x.wav", buf.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.DurationS != 1 || rep.PeakDBFS < -6.2 || rep.PeakDBFS > -5.9 {
+		t.Fatalf("rep=%+v", rep)
+	}
+	if rc, out := runFile(t, buf.Bytes()); rc != 0 {
+		t.Fatalf("rc=%d out=%s", rc, out)
+	}
+	for i := 0; i < n; i++ {
+		binary.LittleEndian.PutUint32(data[4*i:], 0x80000000)
+	}
+	copy(buf.Bytes()[44:], data)
+	rep, err = analyze("x.wav", buf.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.PeakDBFS != 0 || rep.ClipRatio != 1 {
+		t.Fatalf("negative full-scale rep=%+v", rep)
+	}
+}

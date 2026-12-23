@@ -17,7 +17,7 @@ rms_dbfs, silence_ratio, clip_ratio, reasons`。退出码 0 通过 / 1 不通过
 
 默认门槛（flags 可调）：peak ≥ -20 dBFS（`-min-peak`）、RMS ≥ -40 dBFS
 （`-min-rms`）、静音占比 ≤ 0.95（`-max-silence`，静音 = |sample| < -50 dBFS）、
-削波占比 ≤ 0.01（`-max-clip`）。支持 PCM16/PCM24 与 float32 WAV；float32 含
+削波占比 ≤ 0.01（`-max-clip`）。支持 PCM16/PCM24/PCM32 与 float32 WAV；float32 含
 NaN/Inf 采样、或阈值 flag 非有限/占比超出 [0,1] 时判解析/用法错误（退出码 2），
 不静默放行。
 
