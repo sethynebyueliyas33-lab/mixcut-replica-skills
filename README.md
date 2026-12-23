@@ -100,7 +100,7 @@
 
 按组件选语言，不单一 Python：验收工具 Go 单二进制（`cmd/verify`，无解释器依赖、
 类型化解析、逐段音量并发检查，本地 vet/test/build 实测通过）；轻量数帧/解码
-检查另有 `scripts/verify-video`（Go，vet 干净、单测 6/6、真视频实测）；字幕黑框
+检查另有 `scripts/verify-video`（Go，vet 干净、单测 8/8、真视频实测）；字幕黑框
 门禁 `scripts/subtitle-check`（Go，抽帧判定框位/框高/暗占比/字行，单测 7/7、
 真帧双行通过、生肉无框拦下，退出码 0/1/2）；黑边/黑尾门禁
 `scripts/frame-check`（Go，抽帧判定四边黑边占比与纯黑帧，单测 9/9、

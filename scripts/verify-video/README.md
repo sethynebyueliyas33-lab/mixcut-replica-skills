@@ -40,7 +40,7 @@ FFPROBE=/path/ffprobe FFMPEG=/path/ffmpeg ./verify-video 成片.mp4
 | 维度 | verify_video.py | verify-video（Go） |
 |---|---|---|
 | 输出 | ffprobe 原始 JSON 两段打印 + `decode_exit` 行 | 单行结构化 JSON（probe/decode/compare/ok） |
-| ok 判定 | 无，靠人看 | 有：`decode_exit==0 && frames>0 && error==""` |
+| ok 判定 | 无，靠人看 | 有：`decode_exit==0 && decode_error=="clean" && frames>0 && error==""`（ffmpeg 常带解码报错仍退出 0，只看退出码会放行坏片） |
 | 原片对照 | 参数收了但未实现 | 实现：帧差、时长差、原片 probe |
 | 超时 | ffprobe 120s / ffmpeg 600s | 同（context.WithTimeout） |
 | 工具路径 | 写死 PATH | `FFPROBE` / `FFMPEG` 环境变量可覆盖 |
@@ -52,4 +52,4 @@ FFPROBE=/path/ffprobe FFMPEG=/path/ffmpeg ./verify-video 成片.mp4
 go vet ./... && go test ./...
 ```
 
-单测用假 ffprobe/ffmpeg 脚本注入（`FFPROBE`/`FFMPEG` 指向临时脚本），覆盖：正常通过、解码失败、坏 JSON、参数错误、原片对照、零帧判 `ok:false`。
+单测用假 ffprobe/ffmpeg 脚本注入（`FFPROBE`/`FFMPEG` 指向临时脚本），覆盖：正常通过、解码失败、坏 JSON、参数错误、原片对照、零帧判 `ok:false`、退出 0 但 stderr 有解码报错判 `ok:false`、stderr 截断上限。

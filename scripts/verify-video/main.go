@@ -84,12 +84,36 @@ func probe(path string) (*Probe, error) {
 	return p, nil
 }
 
+// cappedBuffer keeps only the first cap bytes of ffmpeg stderr.
+// A corrupt film can spew decode errors for the whole 600s timeout;
+// an unbounded builder would hold all of it in memory just to report
+// the first 500 bytes. total still counts everything written, so
+// "any error output at all" stays detectable after truncation.
+type cappedBuffer struct {
+	buf   []byte
+	total int64
+}
+
+const stderrCap = 64 << 10
+
+func (c *cappedBuffer) Write(p []byte) (int, error) {
+	n := len(p)
+	c.total += int64(n)
+	if room := stderrCap - len(c.buf); room > 0 {
+		if len(p) > room {
+			p = p[:room]
+		}
+		c.buf = append(c.buf, p...)
+	}
+	return n, nil
+}
+
 func decodeCheck(path string) (int, string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 600*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, envOr("FFMPEG", "ffmpeg"), "-v", "error", "-i", path, "-f", "null", "-")
-	var stderr strings.Builder
-	cmd.Stderr = &stderr
+	stderr := &cappedBuffer{}
+	cmd.Stderr = stderr
 	err := cmd.Run()
 	code := 0
 	if err != nil {
@@ -99,12 +123,14 @@ func decodeCheck(path string) (int, string) {
 			code = -1
 		}
 	}
-	msg := strings.TrimSpace(stderr.String())
+	msg := strings.TrimSpace(string(stderr.buf))
 	if len(msg) > 500 {
 		msg = msg[:500]
 	}
-	if code == 0 && msg == "" {
+	if code == 0 && stderr.total == 0 {
 		msg = "clean"
+	} else if msg == "" {
+		msg = "ffmpeg wrote error output"
 	}
 	return code, msg
 }
@@ -118,7 +144,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 	p, err := probe(args[0])
 	if err != nil {
 		rep.Error = err.Error()
-		json.NewEncoder(stdout).Encode(rep)
+		if err := json.NewEncoder(stdout).Encode(rep); err != nil {
+			fmt.Fprintln(stderr, "write result:", err)
+			return 2
+		}
 		return 1
 	}
 	rep.Probe = p
@@ -130,8 +159,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 			rep.Error = "original probe: " + err.Error()
 		}
 	}
-	rep.OK = rep.DecodeExit == 0 && p.Frames > 0 && rep.Error == ""
-	json.NewEncoder(stdout).Encode(rep)
+	// ffmpeg often exits 0 despite printing decode errors at
+	// -v error, so exit code alone is not a clean decode: the
+	// README promises "decode zero errors", and cmd/verify's
+	// decodeOK already requires empty stderr. Require both.
+	rep.OK = rep.DecodeExit == 0 && rep.DecodeError == "clean" && p.Frames > 0 && rep.Error == ""
+	if err := json.NewEncoder(stdout).Encode(rep); err != nil {
+		fmt.Fprintln(stderr, "write result:", err)
+		return 2
+	}
 	if !rep.OK {
 		return 1
 	}

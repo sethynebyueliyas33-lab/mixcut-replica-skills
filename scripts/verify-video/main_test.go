@@ -62,3 +62,24 @@ func TestZeroFramesNotOK(t *testing.T) {
 		t.Fatalf("code=%d out=%s", code, out.String())
 	}
 }
+
+// ffmpeg exits 0 yet prints decode errors for many corrupt films;
+// that must not pass as a clean decode.
+func TestDecodeErrorsWithZeroExitNotOK(t *testing.T) {
+	fake(t, goodProbe, "echo 'error while decoding' >&2; exit 0")
+	var out, errb bytes.Buffer
+	if code := run([]string{"a.mp4"}, &out, &errb); code != 1 || !strings.Contains(out.String(), `"ok":false`) || !strings.Contains(out.String(), `"decode_exit":0`) {
+		t.Fatalf("code=%d out=%s", code, out.String())
+	}
+}
+
+func TestCappedBuffer(t *testing.T) {
+	c := &cappedBuffer{}
+	big := bytes.Repeat([]byte("x"), stderrCap*3)
+	if n, err := c.Write(big); n != len(big) || err != nil {
+		t.Fatalf("n=%d err=%v", n, err)
+	}
+	if len(c.buf) != stderrCap || c.total != int64(len(big)) {
+		t.Fatalf("buf=%d total=%d", len(c.buf), c.total)
+	}
+}
