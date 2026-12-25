@@ -181,21 +181,30 @@ func moovBeforeMdat(r io.ReaderAt, size int64) bool {
 		}
 		boxSize := int64(binary.BigEndian.Uint32(hdr[:4]))
 		boxType := string(hdr[4:8])
-		if boxType == "moov" {
-			return true
-		}
-		if boxType == "mdat" {
-			return false
-		}
-		if boxSize == 1 { // 64-bit largesize
+		headerLen := int64(8)
+		if boxSize == 1 { // 64-bit largesize: header is 16 bytes
 			if _, err := r.ReadAt(hdr[8:16], off+8); err != nil {
 				return false
 			}
 			boxSize = int64(binary.BigEndian.Uint64(hdr[8:16]))
-		} else if boxSize == 0 { // extends to EOF
+			headerLen = 16
+		}
+		if boxSize == 0 { // extends to EOF: no box can follow it
+			return boxType == "moov"
+		}
+		// Validate bounds before trusting the type: a largesize
+		// smaller than its own 16-byte header (e.g. 12) used to land
+		// the walk mid-header, where crafted payload bytes spelling
+		// "moov" faked faststart on a file whose real mdat came
+		// first; a box claiming bytes past EOF is truncated, so a
+		// "moov" header inside it proves nothing either.
+		if boxSize < headerLen || boxSize > size-off {
 			return false
 		}
-		if boxSize < 8 {
+		if boxType == "moov" {
+			return true
+		}
+		if boxType == "mdat" {
 			return false
 		}
 		off += boxSize

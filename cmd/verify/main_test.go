@@ -41,6 +41,35 @@ func TestMoovBeforeMdat(t *testing.T) {
 	if moovBeforeMdat(bytes.NewReader(slow), int64(len(slow))) {
 		t.Fatal("non-faststart file misdetected")
 	}
+	// A largesize smaller than its 16-byte header must not let the
+	// walk land mid-header and read payload bytes as a moov box.
+	fake := make([]byte, 0, 32)
+	hdr := make([]byte, 16)
+	binary.BigEndian.PutUint32(hdr[:4], 1)
+	copy(hdr[4:8], "free")
+	binary.BigEndian.PutUint64(hdr[8:16], 12)
+	fake = append(fake, hdr...)
+	fake = append(fake, []byte("moov")...)
+	fake = append(fake, box("mdat", 8)...)
+	if moovBeforeMdat(bytes.NewReader(fake), int64(len(fake))) {
+		t.Fatal("crafted largesize<16 faked faststart")
+	}
+	// A moov box claiming bytes past EOF is truncated, not faststart.
+	trunc := box("moov", 16)
+	binary.BigEndian.PutUint32(trunc[:4], 4096)
+	if moovBeforeMdat(bytes.NewReader(trunc), int64(len(trunc))) {
+		t.Fatal("truncated moov misdetected as faststart")
+	}
+	// A valid largesize box before moov still detects faststart.
+	large := make([]byte, 16+8)
+	binary.BigEndian.PutUint32(large[:4], 1)
+	copy(large[4:8], "free")
+	binary.BigEndian.PutUint64(large[8:16], uint64(len(large)))
+	large = append(large, box("moov", 16)...)
+	large = append(large, box("mdat", 8)...)
+	if !moovBeforeMdat(bytes.NewReader(large), int64(len(large))) {
+		t.Fatal("valid largesize box before moov not detected")
+	}
 }
 
 func TestJudge(t *testing.T) {
