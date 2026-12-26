@@ -21,7 +21,6 @@
 package main
 
 import (
-	"bytes"
 	"encoding/binary"
 	"encoding/json"
 	"flag"
@@ -127,11 +126,43 @@ func probe(path string) (*Probe, error) {
 	return &p, nil
 }
 
+// tailBuffer keeps only the last limit bytes written to it while
+// counting the total. ffmpeg stderr was buffered without bound:
+// a corrupt long film can spew decode errors for its whole runtime,
+// so the gate's memory grew with the damage it was checking. The
+// tail (not the head) is kept because volumedetect prints its
+// mean/max lines at the very end of segmentVolume's stderr; a head
+// cap would lose them and misreport loud segments as silent.
+// Write always consumes all of p so ffmpeg never blocks or dies
+// on SIGPIPE just because the cap was reached.
+type tailBuffer struct {
+	limit int
+	buf   []byte
+	total int64
+}
+
+func (t *tailBuffer) Write(p []byte) (int, error) {
+	t.total += int64(len(p))
+	if len(p) >= t.limit {
+		t.buf = append(t.buf[:0], p[len(p)-t.limit:]...)
+		return len(p), nil
+	}
+	t.buf = append(t.buf, p...)
+	if len(t.buf) > t.limit {
+		t.buf = append(t.buf[:0], t.buf[len(t.buf)-t.limit:]...)
+	}
+	return len(p), nil
+}
+
+func (t *tailBuffer) String() string { return string(t.buf) }
+
+const stderrTailBytes = 64 << 10
+
 func decodeOK(path string) bool {
 	cmd := exec.Command("ffmpeg", "-v", "error", "-i", path, "-f", "null", "-")
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	return cmd.Run() == nil && stderr.Len() == 0
+	stderr := &tailBuffer{limit: stderrTailBytes}
+	cmd.Stderr = stderr
+	return cmd.Run() == nil && stderr.total == 0
 }
 
 var (
@@ -160,8 +191,8 @@ func segmentVolume(path string, start, dur float64) Segment {
 		"-ss", strconv.FormatFloat(start, 'f', 3, 64),
 		"-t", strconv.FormatFloat(dur, 'f', 3, 64),
 		"-i", path, "-map", "0:a:0", "-af", "volumedetect", "-f", "null", "-")
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
+	stderr := &tailBuffer{limit: stderrTailBytes}
+	cmd.Stderr = stderr
 	_ = cmd.Run()
 	mean, max, ok := parseVolume(stderr.String())
 	if !ok {

@@ -134,3 +134,36 @@ func TestReportJSONSilentSegment(t *testing.T) {
 		t.Fatalf("unexpected json: %s", out)
 	}
 }
+
+func TestTailBufferKeepsTailAndCountsTotal(t *testing.T) {
+	tb := &tailBuffer{limit: 8}
+	// Chunked writes past the cap: only the last 8 bytes survive,
+	// which is where volumedetect's mean/max lines land.
+	for _, chunk := range []string{"0123456789", "abcdef", "XYZ"} {
+		n, err := tb.Write([]byte(chunk))
+		if err != nil || n != len(chunk) {
+			t.Fatalf("Write(%q) = %d, %v; want full consume", chunk, n, err)
+		}
+	}
+	if got := tb.String(); got != "bcdefXYZ" {
+		t.Fatalf("tail = %q, want %q", got, "bcdefXYZ")
+	}
+	if tb.total != 19 {
+		t.Fatalf("total = %d, want 19", tb.total)
+	}
+	// One write larger than the cap keeps its own tail.
+	tb2 := &tailBuffer{limit: 4}
+	if _, err := tb2.Write([]byte("mean_volume: -12.4 dB")); err != nil {
+		t.Fatal(err)
+	}
+	if got := tb2.String(); got != "4 dB" || tb2.total != 21 {
+		t.Fatalf("oversize write: tail %q total %d", got, tb2.total)
+	}
+	// Under the cap nothing is dropped (decodeOK's empty check
+	// relies on total, segmentVolume on the full text).
+	tb3 := &tailBuffer{limit: stderrTailBytes}
+	tb3.Write([]byte("clean"))
+	if tb3.String() != "clean" || tb3.total != 5 {
+		t.Fatalf("under cap: %q total %d", tb3.String(), tb3.total)
+	}
+}
