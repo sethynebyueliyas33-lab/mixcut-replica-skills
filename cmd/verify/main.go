@@ -166,24 +166,41 @@ func decodeOK(path string) bool {
 }
 
 var (
-	meanRe = regexp.MustCompile(`mean_volume:\s*(-?[\d.]+|-inf) dB`)
-	maxRe  = regexp.MustCompile(`max_volume:\s*(-?[\d.]+|-inf) dB`)
+	meanRe = regexp.MustCompile(`mean_volume:\s*(-?\d+(?:\.\d+)?|-inf) dB`)
+	maxRe  = regexp.MustCompile(`max_volume:\s*(-?\d+(?:\.\d+)?|-inf) dB`)
 )
 
 func parseVolume(stderr string) (mean, max float64, ok bool) {
-	m := meanRe.FindStringSubmatch(stderr)
-	x := maxRe.FindStringSubmatch(stderr)
+	// Take the LAST match, not the first: ffmpeg echoes the input
+	// path near the top of stderr, so a film literally named
+	// "mean_volume: -1.0 dB max_volume: -1.0 dB.mp4" used to supply
+	// its own loud readings and mask a silent segment. The real
+	// volumedetect lines print at the very end.
+	last := func(re *regexp.Regexp) []string {
+		all := re.FindAllStringSubmatch(stderr, -1)
+		if len(all) == 0 {
+			return nil
+		}
+		return all[len(all)-1]
+	}
+	m := last(meanRe)
+	x := last(maxRe)
 	if m == nil || x == nil {
 		return 0, 0, false
 	}
-	parse := func(s string) float64 {
+	parse := func(s string) (float64, bool) {
 		if s == "-inf" {
-			return math.Inf(-1)
+			return math.Inf(-1), true
 		}
-		v, _ := strconv.ParseFloat(s, 64)
-		return v
+		v, err := strconv.ParseFloat(s, 64)
+		return v, err == nil
 	}
-	return parse(m[1]), parse(x[1]), true
+	mean, okMean := parse(m[1])
+	max, okMax := parse(x[1])
+	if !okMean || !okMax {
+		return 0, 0, false
+	}
+	return mean, max, true
 }
 
 func segmentVolume(path string, start, dur float64) Segment {

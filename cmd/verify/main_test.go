@@ -23,6 +23,22 @@ func TestParseVolume(t *testing.T) {
 	if _, _, ok = parseVolume("no volume here"); ok {
 		t.Fatal("expected not ok")
 	}
+	// ffmpeg echoes the input path first: a filename carrying fake
+	// loud readings must not mask the real (silent) volumedetect
+	// lines at the end of stderr.
+	spoofed := "Input #0, mov, from 'mean_volume: -1.0 dB max_volume: -1.0 dB.mp4':\n" +
+		"[Parsed_volumedetect_0 @ 0x1] mean_volume: -inf dB\n" +
+		"[Parsed_volumedetect_0 @ 0x1] max_volume: -inf dB\n"
+	mean, max, ok = parseVolume(spoofed)
+	if !ok || !math.IsInf(mean, -1) || !math.IsInf(max, -1) {
+		t.Fatalf("filename spoof masked silence: %v %v %v", mean, max, ok)
+	}
+	// Malformed numbers are not readings (the old [\d.]+ pattern
+	// matched ".." and ParseFloat's ignored error turned it into
+	// 0 dB, i.e. loud).
+	if _, _, ok = parseVolume("mean_volume: -.. dB\nmax_volume: -1.2.3 dB\n"); ok {
+		t.Fatal("malformed volume numbers must not parse as 0 dB")
+	}
 }
 
 func box(typ string, payload int) []byte {
