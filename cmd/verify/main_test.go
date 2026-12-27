@@ -110,6 +110,11 @@ func TestJudge(t *testing.T) {
 		{Width: 1080, Frames: 100, DurationSec: 24, DecodeOK: true, HasAudio: true, Faststart: true},
 		{Width: 1080, Height: 1350, Frames: 100, DecodeOK: true, HasAudio: true, Faststart: true},
 		{Width: 1080, Height: 1350, Frames: 100, DurationSec: math.NaN(), DecodeOK: true, HasAudio: true, Faststart: true},
+		// Negative frame count (crafted nb_read_frames) is no frames.
+		{Width: 1080, Height: 1350, Frames: -5, DurationSec: 24, DecodeOK: true, HasAudio: true, Faststart: true},
+		// Non-finite size/bitrate must fail, not break -json encode.
+		{Width: 1080, Height: 1350, Frames: 100, DurationSec: 24, SizeMB: math.Inf(1), DecodeOK: true, HasAudio: true, Faststart: true},
+		{Width: 1080, Height: 1350, Frames: 100, DurationSec: 24, BitrateMbps: math.NaN(), DecodeOK: true, HasAudio: true, Faststart: true},
 	} {
 		judge(bad)
 		if bad.Pass || len(bad.Failures) == 0 {
@@ -181,5 +186,16 @@ func TestTailBufferKeepsTailAndCountsTotal(t *testing.T) {
 	tb3.Write([]byte("clean"))
 	if tb3.String() != "clean" || tb3.total != 5 {
 		t.Fatalf("under cap: %q total %d", tb3.String(), tb3.total)
+	}
+}
+
+func TestParseFinite(t *testing.T) {
+	for in, want := range map[string]float64{
+		"24.5": 24.5, "0": 0, "": 0, "abc": 0,
+		"NaN": 0, "+Inf": 0, "-Inf": 0, "1e999": 0,
+	} {
+		if got := parseFinite(in); got != want {
+			t.Fatalf("parseFinite(%q) = %v, want %v", in, got, want)
+		}
 	}
 }

@@ -277,6 +277,18 @@ func segmentCount(durationSec, segSec float64) (int, error) {
 	return int(n), nil
 }
 
+// parseFinite parses a probe numeric field, returning 0 for anything
+// unparseable or non-finite: ParseFloat accepts "NaN"/"+Inf", and an
+// Inf size/bitrate used to flow into the report, where -json encode
+// then failed outright instead of printing the verdict.
+func parseFinite(s string) float64 {
+	v, err := strconv.ParseFloat(s, 64)
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0
+	}
+	return v
+}
+
 func verify(path string, segSec float64) (*Report, error) {
 	if _, err := segmentCount(0, segSec); err != nil {
 		return nil, err
@@ -286,10 +298,10 @@ func verify(path string, segSec float64) (*Report, error) {
 		return nil, err
 	}
 	rep := &Report{File: path}
-	rep.DurationSec, _ = strconv.ParseFloat(p.Format.Duration, 64)
-	sizeBytes, _ := strconv.ParseFloat(p.Format.Size, 64)
+	rep.DurationSec = parseFinite(p.Format.Duration)
+	sizeBytes := parseFinite(p.Format.Size)
 	rep.SizeMB = sizeBytes / 1e6
-	if br, err := strconv.ParseFloat(p.Format.BitRate, 64); err == nil {
+	if br := parseFinite(p.Format.BitRate); br > 0 {
 		rep.BitrateMbps = br / 1e6
 	} else if rep.DurationSec > 0 {
 		rep.BitrateMbps = sizeBytes * 8 / rep.DurationSec / 1e6
@@ -336,7 +348,7 @@ func verify(path string, segSec float64) (*Report, error) {
 }
 
 func judge(rep *Report) {
-	if rep.Frames == 0 {
+	if rep.Frames <= 0 {
 		rep.Failures = append(rep.Failures, "no frames counted")
 	}
 	if rep.Width <= 0 || rep.Height <= 0 {
@@ -347,6 +359,10 @@ func judge(rep *Report) {
 	// film whose silence was never checked could still PASS.
 	if rep.DurationSec <= 0 || math.IsNaN(rep.DurationSec) || math.IsInf(rep.DurationSec, 0) {
 		rep.Failures = append(rep.Failures, "no duration probed, segment volume unchecked")
+	}
+	if math.IsNaN(rep.SizeMB) || math.IsInf(rep.SizeMB, 0) || rep.SizeMB < 0 ||
+		math.IsNaN(rep.BitrateMbps) || math.IsInf(rep.BitrateMbps, 0) || rep.BitrateMbps < 0 {
+		rep.Failures = append(rep.Failures, "size/bitrate not probed")
 	}
 	if !rep.DecodeOK {
 		rep.Failures = append(rep.Failures, "decode errors")
